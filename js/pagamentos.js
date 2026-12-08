@@ -54,53 +54,47 @@ export async function telaPagamentos(main) {
     <div class="card kpi"><div class="mute">Funcionários</div><div class="num" id="kFun">–</div></div>
     <div class="card kpi"><div class="mute">Demais pagamentos</div><div class="num" id="kDem">–</div><div class="mute" id="kImp"></div></div>
     <div class="card kpi"><div class="mute">Cartões do mês</div><div class="num" id="kCart">–</div></div>
-    <div class="card kpi"><div class="mute">Falta após limite</div><div class="num" id="kFalta">–</div></div>
+    <div class="card kpi"><div class="mute" id="kResT">Sobra após o lote</div><div class="num" id="kFalta">–</div><div class="mute" id="kResS"></div></div>
   </div>
   <div class="mute" id="baseTxt" style="margin-top:10px">Carregando dados…</div>
 </div></header>
 <div class="alert" id="alerta" style="display:none"></div>
 
-<section class="band" id="secVenc" style="padding-bottom:0"><div class="wrap card venc">
-  <div class="ahead"><div><h2>Vencidos ainda em aberto no Volpe</h2>
-    <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora dos totais do lote, a não ser que você marque a opção ao lado.</div></div>
-    <label class="chk2"><input type="checkbox" id="cVenc"> Somar ao lote</label></div>
-  <div class="scroll" style="margin-top:10px"><table id="tVenc"></table></div>
-  <details class="v"><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
-</div></section>
-
 <section class="band"><div class="wrap card">
-  <h2>Cobertura do lote por empresa</h2>
-  <div class="mute">Saldo dos bancos + limite contra o lote e os cartões do mês. Clique no valor dos cartões para ver o detalhe.</div>
-  <div class="cov" id="cov"></div>
-  <div class="leg"><span><i style="background:var(--bar)"></i>Saldo em conta</span><span><i style="background:var(--lim)"></i>Limite de crédito</span><span><i style="background:var(--hot)"></i>Necessário (lote + cartões)</span></div>
-  <div class="scroll" style="margin-top:20px"><table id="tCov"></table></div>
+  <h2>Saldos bancários</h2>
+  <div class="mute" id="saldoInfo"></div>
+  <div class="scroll" style="margin-top:10px"><table id="tSaldo" class="saldos"></table></div>
+  <div class="bar" id="saldoBar"></div>
 </div></section>
 
-<section class="band" style="padding-top:0" id="secTrans"><div class="wrap card">
+<section class="band" style="padding-top:0"><div class="wrap card">
+  <h2>Dá para pagar o lote?</h2>
+  <div class="mute">Para cada empresa: o que tem em conta menos o que vence no lote e os cartões do mês. Se faltar, mostra se o limite do banco cobre. Clique no valor dos cartões para ver o detalhe.</div>
+  <div class="scroll" style="margin-top:10px"><table id="tCov"></table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap card">
   <h2>Transferências entre contas</h2>
-  <div class="mute">O sistema sugere de onde tirar para cobrir cada conta. Ajuste o valor se precisar e clique em Registrar: os saldos são atualizados e a transferência fica no histórico.</div>
-  <div id="sugs"></div><div id="semCob" class="mute" style="margin-top:10px"></div>
   <div id="manual"></div>
+  <details class="v" id="dSug" style="margin-top:14px"><summary class="mute" id="sugSum">Ver sugestões do sistema</summary>
+    <div class="mute" style="margin-top:6px">O sistema sugere de onde tirar para cobrir cada conta. Ajuste o valor se precisar e clique em Registrar.</div>
+    <div id="sugs"></div><div id="semCob" class="mute" style="margin-top:10px"></div></details>
   <h3 style="margin:22px 0 6px">Feitas neste lote</h3>
   <div class="scroll"><table id="tHist"></table></div>
-</div></section>
-
-<section class="band" style="padding-top:0"><div class="wrap grid2">
-  <div class="card"><h2>Saldos bancários</h2>
-    <div class="mute" id="saldoInfo"></div>
-    <div class="scroll" style="margin-top:10px"><table id="tSaldo"></table></div>
-    <div class="bar" id="saldoBar"></div></div>
-  <div class="card"><h2>Importar extrato</h2>
-    <div class="mute">Escolha empresa, banco e o Excel do extrato. O sistema procura a coluna de saldo e preenche o último valor; confira e salve.</div>
-    <div class="bar"><select id="iEmp" aria-label="Empresa do extrato"></select><select id="iBco" aria-label="Banco do extrato">${BANCOS_DIG.map((b) => `<option>${b}</option>`).join("")}</select></div>
-    <div class="bar"><input type="file" id="iFile" accept=".xlsx,.xls,.csv" aria-label="Arquivo do extrato"></div>
-    <div id="msgImp" class="msg"></div></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap card">
   <h2>Pagamentos detalhados</h2>
   <div class="mute">Funcionários são aprovados numa área separada do app Itaú; os impostos entram junto com os demais pagamentos. Abra a lista para ver os títulos.</div>
   <div id="areas"></div>
+</div></section>
+
+<section class="band" id="secVenc" style="padding-top:0"><div class="wrap card venc">
+  <div class="ahead"><div><h2>Vencidos ainda em aberto no Volpe</h2>
+    <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora dos totais do lote, a não ser que você marque a opção ao lado.</div></div>
+    <label class="chk2"><input type="checkbox" id="cVenc"> Somar ao lote</label></div>
+  <div class="scroll" style="margin-top:10px"><table id="tVenc"></table></div>
+  <details class="v"><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
 </div></section>
 
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="cTit"><div class="pane">
@@ -111,8 +105,6 @@ export async function telaPagamentos(main) {
 </div></div>`;
 
   const EDITV = EMPV.filter(([k]) => edit(k));
-  $("iEmp").innerHTML = EDITV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("");
-  if (!EDITV.length) { $("iFile").disabled = true; $("msgImp").textContent = "Seu acesso é só de leitura."; }
 
   /* ---------- carga ---------- */
   async function carregarTitulos() {
@@ -186,18 +178,14 @@ export async function telaPagamentos(main) {
     al.textContent = `Lembrete: salários ficam em outra área do app Itaú · Funcionários ${brl(fun)} · aprovar na área de funcionários`;
     const rws = E.map(([k, n]) => { const s = salTot(k), p = sumBy(L, k), c = sumBy(C, k), l = lim(k), sf = s - p - c; return { k, n, s, p, c, l, sf, apos: sf + l }; });
     const T = rws.reduce((a, r) => { for (const x of ["s", "p", "c", "l", "sf", "apos"]) a[x] += r[x]; return a; }, { s: 0, p: 0, c: 0, l: 0, sf: 0, apos: 0 });
-    $("kFalta").textContent = mil(T.apos); $("kFalta").className = "num " + (T.apos < 0 ? "neg" : "pos");
-    const mx = Math.max(1, ...rws.map((r) => Math.max(Math.max(r.s, 0) + r.l, r.p + r.c)));
-    $("cov").innerHTML = rws.map((r) => {
-      const sw = (Math.max(r.s, 0) / mx) * 100, lw = (r.l / mx) * 100, nw = ((r.p + r.c) / mx) * 100;
-      return `<div class="row"><div><b>${esc(r.n)}</b><div class="mute">precisa ${brl(r.p + r.c)}</div></div>
-      <div class="track"><div class="seg" style="left:0;width:${sw}%;background:var(--bar)"></div><div class="seg" style="left:${sw}%;width:${lw}%;background:var(--lim)"></div><div class="need" style="left:calc(${Math.min(nw, 99.5)}% - 1px)"></div></div>
-      <div class="res ${r.apos < 0 ? "neg" : "pos"}">${r.apos < 0 ? "Falta " : "Sobra "}${brl(Math.abs(r.apos))}</div></div>`;
-    }).join("");
+    $("kResT").textContent = T.sf >= 0 ? "Sobra após o lote" : "Falta para o lote";
+    $("kFalta").textContent = mil(Math.abs(T.sf)); $("kFalta").className = "num " + (T.sf < 0 ? "neg" : "pos");
+    $("kResS").textContent = T.sf >= 0 ? "saldo − lote − cartões do mês" : (T.apos >= 0 ? `o limite cobre; sobram ${brl(T.apos)}` : `mesmo com limite faltam ${brl(-T.apos)}`);
     const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`;
-    $("tCov").innerHTML = `<thead><tr><th>Empresa</th><th>Saldo</th><th>A pagar lote</th><th>Cartões do mês</th><th>Sobra/falta lote</th><th>Limite</th><th>Após limite</th></tr></thead><tbody>` +
-      rws.map((r) => `<tr><td>${esc(r.n)}</td>${td(r.s)}${td(r.p)}<td><button class="link" data-card="${r.k}">${fmt(r.c)}</button></td>${td(r.sf)}${td(r.l)}${td(r.apos)}</tr>`).join("") +
-      `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p)}<td><button class="link" data-card="ALL">${fmt(T.c)}</button></td>${td(T.sf)}${td(T.l)}${td(T.apos)}</tr></tfoot>`;
+    const sit = (r) => r.sf >= 0 ? `<span class="tag ok">Sobra ${brl(r.sf)}</span>` : r.apos >= 0 ? `<span class="tag warn">Falta ${brl(-r.sf)} · limite cobre</span>` : `<span class="tag hot">Falta ${brl(-r.apos)} mesmo com limite</span>`;
+    $("tCov").innerHTML = `<thead><tr><th>Empresa</th><th>Tem em conta</th><th>Vence no lote</th><th>Cartões do mês</th><th>Sobra / falta</th><th class="l">Situação</th></tr></thead><tbody>` +
+      rws.map((r) => `<tr><td>${esc(r.n)}</td>${td(r.s)}${td(r.p)}<td><button class="link" data-card="${r.k}" title="Ver detalhes dos cartões">${fmt(r.c)}</button></td>${td(r.sf)}<td class="l">${sit(r)}</td></tr>`).join("") +
+      `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p)}<td><button class="link" data-card="ALL">${fmt(T.c)}</button></td>${td(T.sf)}<td class="l">${sit(T)}</td></tr></tfoot>`;
     renderVenc(); renderAreas(); renderSug(); renderHist();
     if ($("ov").classList.contains("on")) renderCards();
   }
@@ -230,10 +218,11 @@ export async function telaPagamentos(main) {
     sugList = out;
     const rest = def.filter((d) => d.v >= 1);
     $("sugs").innerHTML = out.length ? out.map((t, i) => { const ok = edit(t.de.e) && edit(t.para.e); return `<div class="sug"><div><b>${short(t.de.e)} · ${t.de.b}</b> → <b>${short(t.para.e)} · ${t.para.b}</b>${t.entre ? '<span class="tag hot">entre empresas: lançar DIV ENTRE UND no Volpe</span>' : '<span class="tag">mesma empresa</span>'}</div><input inputmode="decimal" value="${fmt(t.v)}" data-i="${i}" aria-label="Valor da transferência" ${ok ? "" : "disabled"}>${ok ? `<button class="pri" data-reg="${i}">Registrar</button>` : '<span class="mute">sem permissão</span>'}</div>`; }).join("") : `<p class="mute">Nenhuma transferência necessária com os saldos atuais.</p>`;
+    $("sugSum").textContent = out.length ? `Ver sugestões do sistema (${out.length})` : "Ver sugestões do sistema (nenhuma necessária)";
     $("semCob").textContent = rest.length ? "Sem saldo para cobrir (vai usar limite ou adiar): " + rest.map((d) => `${short(d.e)} · ${d.b} ${brl(d.v)}`).join(" · ") : "";
     if (EDITV.length && !$("mDe")) {
       const contas = EDITV.flatMap(([k]) => BANCOS_DIG.map((b) => `<option value="${k}|${b}">${short(k)} · ${b}</option>`)).join("");
-      $("manual").innerHTML = `<h3 style="margin:22px 0 0">Registrar outra transferência</h3><div class="mform">
+      $("manual").innerHTML = `<h3 style="margin:6px 0 0">Registrar transferência</h3><div class="mform">
         <select id="mDe" aria-label="Conta de origem"><option value="">De (origem)</option>${contas}</select>
         <select id="mPara" aria-label="Conta de destino"><option value="">Para (destino)</option>${contas}</select>
         <input id="mVal" inputmode="decimal" placeholder="Valor" aria-label="Valor"><input id="mObs" placeholder="Observação (opcional)" aria-label="Observação">
@@ -296,22 +285,6 @@ export async function telaPagamentos(main) {
     await carregarSaldos(); renderSaldos(); render();
     $("saveMsg").textContent = err ? "Não foi possível salvar: " + err.message : "Saldos salvos para toda a equipe.";
   }
-  $("iFile").onchange = async (ev) => {
-    const f = ev.target.files[0]; if (!f) return; const m = $("msgImp");
-    if (!window.XLSX) { m.textContent = "Leitor de Excel não carregou. Recarregue a página."; return; }
-    try {
-      const wb = XLSX.read(await f.arrayBuffer()); const rr = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
-      let hr = -1, col = -1; for (let r = 0; r < Math.min(rr.length, 60) && col < 0; r++) rr[r].forEach((c, i) => { if (col < 0 && /saldo/i.test(String(c))) { hr = r; col = i; } });
-      if (col < 0) { m.textContent = "Não encontrei uma coluna “Saldo” neste extrato."; return; }
-      let last = null; for (let r = hr + 1; r < rr.length; r++) { const c = rr[r][col]; if (String(c).trim() !== "" && !isNaN(parse(c))) last = parse(c); }
-      if (last === null) { m.textContent = "Achei a coluna de saldo, mas sem valores."; return; }
-      const e = $("iEmp").value, b = $("iBco").value, inp = $("tSaldo").querySelector(`input[data-e="${e}"][data-b="${b}"]`);
-      inp.value = fmt(last); inp.dispatchEvent(new Event("change", { bubbles: true }));
-      m.textContent = `Último saldo: ${brl(last)} → ${short(e)} / ${b}. Confira e clique em “Salvar saldos”.`;
-    } catch (err) { m.textContent = "Não consegui ler este arquivo."; }
-    ev.target.value = "";
-  };
-
   /* ---------- áreas ---------- */
   function renderAreas() {
     const E = emps(), L = loteItens().filter((t) => E.some((e) => e[0] === t.e));

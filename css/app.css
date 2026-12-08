@@ -118,3 +118,5 @@ details.v{border-bottom:1px solid var(--line)}details.v summary{cursor:pointer;p
 .venc .ahead{align-items:flex-start}
 .chk2{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);cursor:pointer}
 .chk2 input{min-height:0;width:18px;height:18px}
+.tag.warn{background:#fdf0dc;color:var(--warn)}
+table.saldos td input{width:100%;min-width:110px}
