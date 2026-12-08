@@ -1,6 +1,6 @@
 # Sincronização Volpe → Sistema Financeiro (para o TI)
 
-**O que é:** um script Python que, a cada 30 minutos (seg a sáb, 7h–19h), lê do SQL Server do Volpe
+**O que é:** um serviço Python que, a cada 30 segundos (seg a sáb, 7h–19h), lê do SQL Server do Volpe
 (login `volplab_read`, **só leitura**) os títulos a pagar em aberto, o saldo dos caixas internos e as vendas por dia, e envia
 para o banco do sistema financeiro no Supabase (nuvem, região São Paulo). Não grava nada no Volpe.
 
@@ -21,7 +21,8 @@ para o banco do sistema financeiro no Supabase (nuvem, região São Paulo). Não
 ## Acompanhamento
 - Histórico local: `/opt/goldmix-sync/sincronizacao.log`
 - No sistema: menu **Administração → Atualizações do Volpe** (mostra ok/erro de cada execução).
-- Agendamento: `/etc/cron.d/goldmix-sync`
+- Serviço: `systemctl status goldmix-sync` · reiniciar: `systemctl restart goldmix-sync` · log ao vivo: `journalctl -u goldmix-sync -f`
+- Só grava no Supabase quando algo muda; a cada 30 min recarrega o histórico de vendas.
 
 ## Segurança
 - O `.env` contém a senha de leitura do SQL Server e a chave de serviço do Supabase: deixe só com o usuário `goldmix` (chmod 600).

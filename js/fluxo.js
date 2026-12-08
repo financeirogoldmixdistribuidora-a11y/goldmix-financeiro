@@ -18,7 +18,7 @@ export async function telaFluxo(main) {
   const EMPV = empresasVisiveis("fluxo");
   const hoje = ymd(new Date());
   let fEmp = "ALL", semanas = 13, aj = 0, sim = 0, margem = 5, usd = 0, eur = 0, comVenc = true, comAR = false, aberta = null;
-  let TIT = [], VEND = {}, SALDO = {}, ultVenda = null;
+  let TIT = [], VEND = {}, SALDO = {}, ultVenda = null, ALTER = null, ULT = null;
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
@@ -75,8 +75,12 @@ export async function telaFluxo(main) {
     }
     return out;
   }
+  async function status() {
+    const { data } = await sb.from("sincronizacao_status").select("verificado_em,alterado_em").maybeSingle();
+    ULT = data?.verificado_em || ULT; return data?.alterado_em || null;
+  }
   async function carregar() {
-    $("xBase").textContent = "Carregando…";
+    ALTER = await status().catch(() => null);
     const desde = addD(hoje, -500);
     const [t, v, s, c] = await Promise.all([
       pagina("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,moeda,valor_moeda", (q) => q.order("id")),
@@ -179,7 +183,7 @@ export async function telaFluxo(main) {
     else if (R.aumento > 0) kN("Vendas precisam subir", "+" + (R.aumento * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", "neg", `vender ${mil(R.totE * (1 + R.aumento))} no período (margem ${margem}%)`);
     else if (R.min.saldo < 0) kN("Falta caixa no caminho", mil(-R.min.saldo), "neg", `pior semana ${ddmm(R.min.a)}; no fim do período sobra ${mil(R.saldoFim)}`);
     else kN("Vendas cobrem tudo?", "Sim", "pos", `sobra ${mil(R.saldoFim)} no fim (margem ${margem}%)`);
-    $("xBase").textContent = `Vendas do Volpe até ${dmy(ultVenda)} · projeção a partir de hoje (${dmy(hoje)}) · saldo atual dos bancos e caixas internos`;
+    $("xBase").textContent = `Vendas do Volpe até ${dmy(ultVenda)} · projeção a partir de hoje (${dmy(hoje)}) · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha`;
     $("xChart").innerHTML = grafico(W);
     const td = (v, cls = "") => `<td class="${cls} ${v < 0 ? "neg" : ""}">${fmt(v)}</td>`;
     $("xTab").innerHTML = `<thead><tr><th>Semana</th><th>Vendas previstas</th><th>A pagar</th><th>Resultado da semana</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
@@ -212,6 +216,18 @@ export async function telaFluxo(main) {
   $("sVenc").onchange = (e) => { comVenc = e.target.checked; render(); };
   $("sAR").onchange = (e) => { comAR = e.target.checked; render(); };
   $("xAtual").onclick = async () => { await carregar(); if (main.isConnected) render(); };
+
+  const timer = setInterval(async () => {
+    if (!main.isConnected) { clearInterval(timer); return; }
+    const foco = document.activeElement;
+    if (foco && main.contains(foco) && /INPUT|SELECT|TEXTAREA/.test(foco.tagName)) return;
+    try {
+      const alt = await status();
+      if (alt && alt !== ALTER) await carregar();
+      else { const [s, c] = await Promise.all([sb.from("saldos_bancarios").select("empresa,saldo"), sb.from("caixas_internos").select("empresa,saldo")]); SALDO = {}; for (const r of (s.data || []).concat(c.data || [])) SALDO[r.empresa] = (SALDO[r.empresa] || 0) + +r.saldo; }
+      if (main.isConnected) render();
+    } catch (e) {}
+  }, 30000);
 
   try { await carregar(); } catch (e) { $("xBase").textContent = "Não foi possível carregar os dados: " + (e.message || e); return; }
   if (main.isConnected) render();

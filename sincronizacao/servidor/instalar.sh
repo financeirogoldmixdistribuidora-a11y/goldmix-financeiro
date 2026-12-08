@@ -29,23 +29,39 @@ echo ">> Ambiente Python"
 "$DIR/venv/bin/pip" install -q --upgrade pip
 "$DIR/venv/bin/pip" install -q pymssql python-dotenv
 
-echo ">> Agendamento: a cada 30 min, seg a sáb, 7h às 19h"
-cat > /etc/cron.d/goldmix-sync <<CRON
-SHELL=/bin/bash
-*/30 7-18 * * 1-6 goldmix cd $DIR && venv/bin/python sincronizar.py >/dev/null 2>&1
-0 19 * * 1-6 goldmix cd $DIR && venv/bin/python sincronizar.py >/dev/null 2>&1
-CRON
-chmod 644 /etc/cron.d/goldmix-sync
+echo ">> Serviço contínuo: verifica a cada 30 s (seg a sáb, 7h às 19h) e só grava o que mudou"
+rm -f /etc/cron.d/goldmix-sync   # substituído pelo serviço
+cat > /etc/systemd/system/goldmix-sync.service <<UNIT
+[Unit]
+Description=Goldmix Financeiro - sincronização Volpe -> Supabase (contínua)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=goldmix
+WorkingDirectory=$DIR
+ExecStart=$DIR/venv/bin/python $DIR/sincronizar.py --continuo
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable goldmix-sync.service >/dev/null 2>&1
 
 chown -R goldmix:goldmix "$DIR"
 if [ -f "$DIR/.env" ]; then
   chmod 600 "$DIR/.env"
-  echo ">> Teste agora:"
+  echo ">> Teste agora (sincronização completa):"
   sudo -u goldmix bash -c "cd $DIR && venv/bin/python sincronizar.py" || true
+  systemctl restart goldmix-sync.service
+  echo ">> Serviço contínuo: $(systemctl is-active goldmix-sync.service)"
 else
   echo
   echo "!! Falta o arquivo de credenciais. Copie o .env para $DIR/.env e rode:"
   echo "   chown goldmix:goldmix $DIR/.env && chmod 600 $DIR/.env"
   echo "   sudo -u goldmix bash -c 'cd $DIR && venv/bin/python sincronizar.py'"
+  echo "   systemctl restart goldmix-sync.service"
 fi
 echo ">> Pronto. Histórico em $DIR/sincronizacao.log"

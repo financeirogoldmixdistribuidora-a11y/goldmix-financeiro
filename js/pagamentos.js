@@ -38,6 +38,7 @@ export async function telaPagamentos(main) {
   const EMPV = empresasVisiveis("pagamentos");
   const LOTES = listaLotes();
   let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = LOTES.atual, somaVenc = false;
+  let ALTER = null, ULT = null, editando = false;
   let RR = [], S = {}, SMETA = {}, CX = {}, LIM = {}, LMETA = {}, TRANS = [], APROV = {}, SYNC = null, NOMES = {}, sugList = [];
   const edit = (e) => podeEditar("pagamentos", e);
   const editAlgum = EMPV.some(([k]) => edit(k));
@@ -137,7 +138,12 @@ export async function telaPagamentos(main) {
     TRANS = t.data || []; APROV = {};
     for (const r of a.data || []) APROV[r.area] = r;
   }
+  async function status() {
+    const { data } = await sb.from("sincronizacao_status").select("verificado_em,alterado_em").maybeSingle();
+    ULT = data?.verificado_em || ULT; return data?.alterado_em || null;
+  }
   async function tudo() {
+    ALTER = await status().catch(() => null);
     $("baseTxt").textContent = "Carregando dados…";
     try { await Promise.all([carregarTitulos(), carregarSaldos(), carregarLote()]); }
     catch (e) { if (main.isConnected) $("baseTxt").textContent = "Não foi possível carregar os dados: " + (e.message || e); return; }
@@ -166,7 +172,7 @@ export async function telaPagamentos(main) {
   /* ---------- render ---------- */
   function render() {
     $("loteTxt").textContent = lote.label + (somaVenc ? " + vencidos em aberto" : "");
-    $("baseTxt").textContent = RR.length ? `Base: ${RR.length} títulos em aberto do Volpe${SYNC ? ", atualizados em " + when(SYNC.em) : ""}.` : "Nenhum título carregado.";
+    $("baseTxt").textContent = RR.length ? `Base: ${RR.length} títulos em aberto do Volpe · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha` : "Nenhum título carregado.";
     const E = emps(), L = loteItens(), C = cartoes("m0");
     const inE = (t) => E.some(([k]) => k === t.e);
     const fun = L.filter((t) => inE(t) && t.s === PESSOAL).reduce((s, t) => s + t.x, 0);
@@ -267,6 +273,7 @@ export async function telaPagamentos(main) {
     $("saldoBar").innerHTML = editAlgum ? `<button class="pri" id="btnSalvar">Salvar saldos</button><span class="mute" id="saveMsg"></span>` : `<span class="mute">Seu acesso é só de leitura.</span>`;
     if (editAlgum) $("btnSalvar").onclick = salvarSaldos;
   }
+  $("tSaldo").addEventListener("input", () => { editando = true; });
   $("tSaldo").addEventListener("change", () => {
     for (const i of $("tSaldo").querySelectorAll("input:not(:disabled)")) { const e = i.dataset.e; if (i.dataset.l) { if (i.value.trim() !== "") LIM[e] = parse(i.value); } else if (i.value.trim() !== "") (S[e] = S[e] || {})[i.dataset.b] = parse(i.value); }
     render(); const m = $("saveMsg"); if (m) m.textContent = "Alterações ainda não salvas.";
@@ -282,6 +289,7 @@ export async function telaPagamentos(main) {
     const r1 = rows.length ? await sb.from("saldos_bancarios").upsert(rows) : {};
     const r2 = lims.length ? await sb.from("limites").upsert(lims) : {};
     const err = r1.error || r2.error;
+    if (!err) editando = false;
     await carregarSaldos(); renderSaldos(); render();
     $("saveMsg").textContent = err ? "Não foi possível salvar: " + err.message : "Saldos salvos para toda a equipe.";
   }
@@ -341,6 +349,22 @@ export async function telaPagamentos(main) {
   $("fLote").onchange = async (e) => { lote = LOTES.out.find((l) => l.key === e.target.value) || LOTES.atual; await carregarLote(); if (main.isConnected) render(); };
   $("fEmp").onchange = (e) => { fEmp = e.target.value; render(); };
   $("bAtual").onclick = tudo;
+
+  /* ---------- atualização automática (a cada 30 s) ---------- */
+  const timer = setInterval(async () => {
+    if (!main.isConnected) { clearInterval(timer); return; }
+    const foco = document.activeElement;
+    if (foco && main.contains(foco) && /INPUT|SELECT|TEXTAREA/.test(foco.tagName)) return; // alguém digitando
+    try {
+      const alt = await status();
+      const novos = alt && alt !== ALTER;
+      await Promise.all([novos ? carregarTitulos() : null, carregarSaldos(), carregarLote()]);
+      if (novos) ALTER = alt;
+      if (!main.isConnected) return;
+      if (!editando) renderSaldos();
+      render();
+    } catch (e) { /* tenta de novo no próximo ciclo */ }
+  }, 30000);
 
   await tudo();
 }
