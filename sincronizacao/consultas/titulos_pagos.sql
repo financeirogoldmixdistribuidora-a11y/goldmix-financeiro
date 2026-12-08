@@ -10,5 +10,4 @@ left join TB_CADUNICO c on c.pk_id=m.FK_CADUNICO
 where m.TG_TIPO='P' and m.TG_MOVTO='D' and isnull(m.TG_INATIVO,0)=0 and m.DT_PAGAMENTO is not null and m.DT_VENCIMENTO>='2026-01-01' {FILTRO}
  and left(ltrim(rtrim(r.FK_SEGMENTO)),3) <> '402'
  and ltrim(rtrim(isnull(r.FK_SEGMENTO,''))) <> ''   -- segmento em branco = movimentação de caixa interno (fora, como no BI)
- and upper(ltrim(isnull(m.DS_REFERENCIA,''))) not like 'QUIT DIV%'
- and upper(ltrim(isnull(m.DS_REFERENCIA,''))) not like '%DIV ENTRE UND%'
+-- QUIT DIV e DIV ENTRE UND (dívidas intercompany) vêm junto; as telas deixam fora por padrão

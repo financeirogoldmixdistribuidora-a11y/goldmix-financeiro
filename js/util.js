@@ -11,3 +11,12 @@ export const when = (s) => { if (!s) return "–"; const d = new Date(s); return
 export const empName = (k) => (EMP.find((e) => e[0] === k) || [k, k])[1];
 export const short = (k) => empName(k).replace("GOLDMIX ", "");
 export const senhaAleatoria = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"; const r = new Uint32Array(10); crypto.getRandomValues(r); return "Gm-" + Array.from(r, (x) => a[x % a.length]).join(""); };
+// Referência agrupada (igual ao BI Alfa): texto antes do primeiro hífen, em maiúsculas
+export const refAgrupada = (ref) => {
+  const r = String(ref ?? "").replace(/ /g, " ");
+  const pos = [r.indexOf(" - "), r.indexOf("- "), r.indexOf(" -")].filter((p) => p >= 0);
+  const f = (pos.length ? r.slice(0, Math.min(...pos)) : r).trim().toUpperCase();
+  return f || "(SEM REFERÊNCIA)";
+};
+// Dívidas intercompany (QUIT DIV / DIV ENTRE UND): ficam fora por padrão
+export const ehIntercompany = (ref) => { const r = String(ref ?? "").trim().toUpperCase(); return r.startsWith("QUIT DIV") || r.startsWith("DIV ENTRE") || r.includes("DIV ENTRE UND"); };

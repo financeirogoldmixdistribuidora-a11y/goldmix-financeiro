@@ -1,6 +1,6 @@
 import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js";
 import { BCO, CARD, PESSOAL, IMP } from "./config.js";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short } from "./util.js";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany } from "./util.js";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -116,7 +116,7 @@ export async function telaPagamentos(main) {
       out.push(...data);
       if (data.length < 1000) break;
     }
-    RR = out.map((t) => ({ v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
+    RR = out.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
   }
   async function carregarSaldos() {
     const [s, c, l, y, n] = await Promise.all([

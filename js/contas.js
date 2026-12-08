@@ -1,5 +1,5 @@
 import { sb, empresasVisiveis } from "./app.js";
-import { $, esc, fmt, brl, mil, ymd, dmy, short } from "./util.js";
+import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany } from "./util.js";
 
 /* Contas a pagar — como a página do BI: filtros de ano, mês e status (pendente / pago / todos).
    Pendentes vêm de titulos_pagar (valor original, sem juros de prorrogação);
@@ -12,7 +12,7 @@ const segunda = (s) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDat
 export async function telaContas(main) {
   const EMPV = empresasVisiveis("contas");
   const hoje = ymd(new Date()), anoAt = +hoje.slice(0, 4), mesAt = +hoje.slice(5, 7);
-  let ano = anoAt, mes = mesAt, status = "pend", fEmp = "ALL", busca = "", limite = 200;
+  let ano = anoAt, mes = mesAt, status = "pend", fEmp = "ALL", busca = "", limite = 200, comInter = false;
   let PEND = [], PAGO = [], ALTER = null, ULT = null;
 
   const anos = []; for (let a = 2026; a <= anoAt + 6; a++) anos.push(a);
@@ -23,6 +23,7 @@ export async function telaContas(main) {
       <label class="mute">Ano<br><select id="cAno">${anos.map((a) => `<option ${a === ano ? "selected" : ""}>${a}</option>`).join("")}</select></label>
       <label class="mute">Mês<br><select id="cMes"><option value="0">Todos</option>${MESES.map((m, i) => `<option value="${i + 1}" ${i + 1 === mes ? "selected" : ""}>${m}</option>`).join("")}</select></label>
       <label class="mute">Status<br><div class="seg3" id="cSt"><button data-s="pend" aria-pressed="true">Pendentes</button><button data-s="pago" aria-pressed="false">Pagos</button><button data-s="todos" aria-pressed="false">Todos</button></div></label>
+      <label class="mute"><br><span class="chk2 hchk"><input type="checkbox" id="cInter"> Incluir intercompany<br>(QUIT DIV / DIV ENTRE UND)</span></label>
       <label class="mute">Empresa<br><select id="cEmp"><option value="ALL">Todas</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
     </div></div>
   <div class="kpis">
@@ -67,13 +68,13 @@ export async function telaContas(main) {
       todas("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor", ini, fim),
       todas("titulos_pagos", "rateio_id,volpe_id,vencimento,pagamento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,valor_pago", ini, fim),
     ]);
-    PEND = a.map((t) => ({ st: "pend", id: t.id, v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
-    PAGO = b.map((t) => ({ st: "pago", id: t.volpe_id, v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
+    PEND = a.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pend", id: t.id, v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
+    PAGO = b.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pago", id: t.volpe_id, v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
   }
 
   function render() {
     const E = fEmp === "ALL" ? EMPV.map((e) => e[0]) : [fEmp];
-    const inE = (t) => E.includes(t.e);
+    const inE = (t) => E.includes(t.e) && (comInter || !t.ic);
     const P = PEND.filter(inE), G = PAGO.filter(inE);
     const L = status === "pend" ? P : status === "pago" ? G : P.concat(G);
     const soma = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? t.x : 0), 0);
@@ -119,6 +120,7 @@ export async function telaContas(main) {
   $("cAno").onchange = (e) => { ano = +e.target.value; recarregar(); };
   $("cMes").onchange = (e) => { mes = +e.target.value; recarregar(); };
   $("cEmp").onchange = (e) => { fEmp = e.target.value; render(); };
+  $("cInter").onchange = (e) => { comInter = e.target.checked; render(); };
   $("cSt").addEventListener("click", (e) => { const s = e.target.dataset.s; if (!s) return; status = s; for (const b of $("cSt").children) b.setAttribute("aria-pressed", b.dataset.s === s); limite = 200; render(); });
   let tBusca; $("cBusca").addEventListener("input", (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { busca = e.target.value; limite = 200; render(); }, 250); });
 

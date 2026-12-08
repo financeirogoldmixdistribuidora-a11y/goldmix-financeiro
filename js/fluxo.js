@@ -1,35 +1,38 @@
-import { sb, empresasVisiveis } from "./app.js";
-import { CARD, PESSOAL } from "./config.js";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short } from "./util.js";
+import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js";
 
-/* Fluxo de caixa semanal — mesma lógica da página PROJECAO do BI Alfa:
-   saldo de hoje + vendas previstas − pagamentos de cada semana = saldo projetado.
+/* Fluxo de caixa — mesma lógica da página PROJECAO do BI Alfa:
+   saldo de hoje + vendas previstas − pagamentos = saldo projetado (por semana ou por mês).
    Vendas previstas = mesmos dias do ano anterior × tendência (últimos 90 dias ÷ mesmos 90 dias do ano anterior);
-   sem histórico, usa a média diária dos últimos 90 dias. */
+   sem histórico, média diária dos últimos 90 dias.
+   Compras simuladas (tabela simulacoes) entram como saídas extras e recebem um veredito. */
 
 const addD = (s, n) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
-const segunda = (s) => { const d = new Date(s + "T12:00:00"); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
+const addM = (s, n) => { const d = new Date(s + "T12:00:00"), dia = d.getDate(); const r = new Date(d.getFullYear(), d.getMonth() + n, 1, 12); const ult = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate(); r.setDate(Math.min(dia, ult)); return ymd(r); };
+const segunda = (s) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
 const ddmm = (s) => dmy(s).slice(0, 5);
 const MES3 = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const nomeMes = (s) => MES3[+s.slice(5, 7) - 1] + "/" + s.slice(2, 4);
-const IMPOSTOS = ["DESPESAS TRIBUTARIAS", "IMPOSTO SOBRE LUCRO"];
-const grupo = (t) => (CARD[t.d] ? "Cartões de crédito" : t.s === PESSOAL ? "Funcionários" : IMPOSTOS.includes(t.s) ? "Impostos" : t.s === "DESPESAS FINANCEIRAS" ? "Empréstimos e financiamentos" : "Demais despesas");
-const GRUPOS = ["Funcionários", "Impostos", "Empréstimos e financiamentos", "Cartões de crédito", "Demais despesas"];
+const milc = (v) => (Math.abs(v) < 500 ? 0 : v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " mil";
+const STATUS = ["Simulação", "Aprovada - lançar no Volpe", "Lançada no Volpe", "Descartada"];
+const conta = (s) => s.ativa && (s.status === "Simulação" || s.status === "Aprovada - lançar no Volpe");
+const EXC_PADRAO = ["AR", "QUIT DIV", "DIV ENTRE UND"];
 
 export async function telaFluxo(main) {
   const EMPV = empresasVisiveis("fluxo");
+  const EDIT = EMPV.filter(([k]) => podeEditar("fluxo", k));
   const hoje = ymd(new Date());
-  let fEmp = "ALL", modo = "sem", semanas = 13, meses = 6, aj = 0, sim = 0, margem = 5, usd = 0, eur = 0, comVenc = true, comAR = false, aberta = null;
-  let TIT = [], VEND = {}, SALDO = {}, ultVenda = null, ALTER = null, ULT = null;
+  let fEmp = "ALL", modo = "sem", semanas = 13, meses = 6, aj = 0, sim = 0, margem = 5, usd = 0, eur = 0, comVenc = true, aberta = null;
+  let excRef = new Set(EXC_PADRAO), excSeg = new Set();
+  let TIT = [], VEND = {}, SALDO = {}, SIMS = [], NOMES = {}, ultVenda = null, ALTER = null, ULT = null;
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
-  <div class="top"><div><h1>Fluxo de caixa</h1><div class="mute">Quanto há para pagar por semana e se as vendas previstas cobrem</div></div>
+  <div class="top"><div><h1>Fluxo de caixa</h1><div class="mute">Quanto há para pagar e se as vendas previstas cobrem</div></div>
     <div class="filters">
       <label class="mute">Empresa<br><select id="xEmp"><option value="ALL">Todas</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
       <label class="mute">Ver por<br><div class="seg3" id="xModo"><button data-m="sem" aria-pressed="true">Semana</button><button data-m="mes" aria-pressed="false">Mês</button></div></label>
       <label class="mute">Período<br><select id="xSem"></select></label>
-      <label class="mute"><br><button id="xAtual">Atualizar</button></label>
     </div></div>
   <div class="kpis kpis5">
     <div class="card kpi"><div class="mute">Saldo hoje</div><div class="num" id="kSaldo">–</div><div class="mute">bancos + caixas internos</div></div>
@@ -38,12 +41,19 @@ export async function telaFluxo(main) {
     <div class="card kpi"><div class="mute">Menor saldo projetado</div><div class="num" id="kMin">–</div><div class="mute" id="kMinS"></div></div>
     <div class="card kpi"><div class="mute" id="kNecT">Vendas cobrem tudo?</div><div class="num" id="kNec">–</div><div class="mute" id="kNecS"></div></div>
   </div>
+  <div class="premissas"><div id="xPrem" class="chips"></div>
+    <div class="pbtn"><button id="bAjustar">Ajustar premissas</button>${EDIT.length ? '<button class="hotbtn" id="bNovaSim">+ Simular compra</button>' : ""}</div></div>
   <div class="mute" id="xBase" style="margin-top:10px">Carregando…</div>
 </div></header>
 
+<section class="band" id="secSims" style="padding-bottom:0;display:none"><div class="wrap card">
+  <div class="ahead"><h2>Compras simuladas</h2><span class="mute">Visíveis para todos. O veredito considera as premissas e a empresa selecionadas acima.</span></div>
+  <div id="xSims"></div>
+</div></section>
+
 <section class="band"><div class="wrap card">
   <div class="ahead"><h2 id="xTitG">Vendas × pagamentos por semana</h2>
-    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i>Vendas previstas</span><span><i style="background:var(--lim)"></i>A pagar</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
+    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i>Vendas previstas</span><span><i style="background:var(--lim)"></i>A pagar</span><span id="legSim" style="display:none"><i style="background:var(--sim)"></i>Compras simuladas</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
   <div id="xChart" style="margin-top:12px"></div>
 </div></section>
 
@@ -53,26 +63,49 @@ export async function telaFluxo(main) {
   <div class="scroll" style="margin-top:10px"><table id="xTab"></table></div>
 </div></section>
 
-<section class="band" style="padding-top:0"><div class="wrap card">
-  <h2>Simulação</h2>
-  <div class="mute">Mude as premissas para ver o efeito no saldo. Nada aqui é gravado.</div>
+<div class="ov" id="ovPrem" role="dialog" aria-modal="true" aria-labelledby="tPrem"><div class="pane">
+  <div class="top"><h2 id="tPrem" style="font-size:26px">Premissas da projeção</h2><button id="fPrem">Fechar</button></div>
+  <p class="mute">Mude as premissas para ver o efeito no saldo. Nada aqui é gravado: vale só para a sua tela.</p>
   <div class="simgrid">
     <label>Ajuste nas vendas previstas (%)<input id="sAj" inputmode="decimal" value="0"><span class="mute">ex.: −10 para um cenário pior</span></label>
     <label>Ou: venda mensal simulada (R$)<input id="sSim" inputmode="decimal" placeholder="em branco = usa a previsão"><span class="mute">substitui a previsão do mês</span></label>
     <label>Margem de segurança (%)<input id="sMar" inputmode="decimal" value="5"><span class="mute">sobra mínima desejada sobre os pagamentos</span></label>
     <label>Câmbio do dólar (R$)<input id="sUsd" inputmode="decimal" placeholder="em branco = valor do Volpe"><span class="mute">recalcula importações em USD</span></label>
     <label>Câmbio do euro (R$)<input id="sEur" inputmode="decimal" placeholder="em branco = valor do Volpe"><span class="mute">recalcula importações em EUR</span></label>
-    <div style="display:grid;gap:10px;align-content:center"><label class="chk2"><input type="checkbox" id="sVenc" checked> Somar vencidos em aberto na 1ª semana</label>
-    <label class="chk2"><input type="checkbox" id="sAR"> Incluir investimento do AR (referências "AR - …")</label></div>
+    <label class="chk2" style="align-self:center"><input type="checkbox" id="sVenc" checked> Somar vencidos em aberto no 1º período</label>
   </div>
-</div></section>`;
+  <div class="grid2e" style="margin-top:20px">
+    <div class="card"><div class="ahead"><h3>Referências na projeção</h3><span><button class="link" id="rTodas">marcar todas</button> · <button class="link" id="rPadrao">padrão</button></span></div>
+      <div class="mute">Desmarque para tirar da projeção. Por padrão ficam fora AR, QUIT DIV e DIV ENTRE UND.</div>
+      <input id="rBusca" placeholder="Buscar referência" style="width:100%;margin-top:8px" aria-label="Buscar referência">
+      <div class="clist" id="rLista"></div></div>
+    <div class="card"><div class="ahead"><h3>Segmentos na projeção</h3><button class="link" id="sTodos">marcar todos</button></div>
+      <div class="mute">Desmarque, por exemplo, RET DIRETORIA ou PROVISAO ESPECIAL.</div>
+      <div class="clist" id="sLista" style="margin-top:8px"></div></div>
+  </div>
+</div></div>
+
+<div class="ov" id="ovSim" role="dialog" aria-modal="true" aria-labelledby="tSim"><div class="pane" style="width:min(620px,100%)">
+  <div class="top"><h2 id="tSim" style="font-size:26px">Simular compra</h2><button id="fSim">Fechar</button></div>
+  <form id="fmSim" class="simform">
+    <label>Descrição<input id="mDesc" required placeholder="ex.: Máquina de corte"></label>
+    <label>Empresa<select id="mEmp">${EDIT.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
+    <label>Valor total (R$)<input id="mTot" inputmode="decimal" required></label>
+    <div class="two"><label>Entrada (R$)<input id="mEnt" inputmode="decimal" placeholder="0,00"></label><label>Data da entrada<input id="mEntD" type="date"></label></div>
+    <div class="two"><label>Nº de parcelas (mensais)<input id="mPar" inputmode="numeric" value="1"></label><label>1ª parcela em<input id="mPar1" type="date"></label></div>
+    <div class="mute" id="mResumo"></div>
+    <label>Status<select id="mSt">${STATUS.map((s) => `<option>${s}</option>`).join("")}</select></label>
+    <label>Observação<textarea id="mObs" rows="3" placeholder="ex.: fornecedor X, aguardar fechamento do mês"></textarea></label>
+    <div class="bar" style="margin:0"><button class="pri" id="mSalvar">Salvar simulação</button><button type="button" id="mExcluir" class="danger" style="display:none">Excluir</button></div>
+    <div class="msg" id="mMsg"></div>
+  </form>
+</div></div>`;
 
   /* ---------- carga ---------- */
   async function pagina(tab, cols, filtro) {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      let q = sb.from(tab).select(cols);
-      if (filtro) q = filtro(q);
+      let q = sb.from(tab).select(cols); if (filtro) q = filtro(q);
       const { data, error } = await q.range(i, i + 999); if (error) throw error;
       out.push(...data); if (data.length < 1000) break;
     }
@@ -82,111 +115,186 @@ export async function telaFluxo(main) {
     const { data } = await sb.from("sincronizacao_status").select("verificado_em,alterado_em").maybeSingle();
     ULT = data?.verificado_em || ULT; return data?.alterado_em || null;
   }
+  async function carregarSaldos() {
+    const [s, c] = await Promise.all([sb.from("saldos_bancarios").select("empresa,saldo"), sb.from("caixas_internos").select("empresa,saldo")]);
+    SALDO = {}; for (const r of (s.data || []).concat(c.data || [])) SALDO[r.empresa] = (SALDO[r.empresa] || 0) + +r.saldo;
+  }
+  async function carregarSims() {
+    const [{ data }, n] = await Promise.all([sb.from("simulacoes").select("*").order("criado_em"), sb.rpc("nomes_usuarios")]);
+    SIMS = data || []; for (const r of n.data || []) NOMES[r.id] = r.nome;
+  }
   async function carregar() {
     ALTER = await status().catch(() => null);
-    const desde = addD(hoje, -500);
-    const [t, v, s, c] = await Promise.all([
+    const [t, v] = await Promise.all([
       pagina("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,moeda,valor_moeda", (q) => q.order("id")),
-      pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", desde).order("data")),
-      sb.from("saldos_bancarios").select("empresa,saldo"), sb.from("caixas_internos").select("empresa,saldo"),
+      pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", addD(hoje, -500)).order("data")),
+      carregarSaldos(), carregarSims(),
     ]);
-    TIT = t.map((r) => ({ v: r.vencimento, e: r.empresa, s: r.seg_pai || "", d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", x: +r.valor, m: r.moeda, xm: +r.valor_moeda || 0 }));
+    TIT = t.map((r) => ({ v: r.vencimento, e: r.empresa, s: r.seg_pai || "(sem segmento)", d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", g: ehIntercompany(r.referencia) ? (String(r.referencia).trim().toUpperCase().startsWith("QUIT DIV") ? "QUIT DIV" : "DIV ENTRE UND") : refAgrupada(r.referencia), x: +r.valor, m: r.moeda, xm: +r.valor_moeda || 0 }));
     VEND = {}; ultVenda = null;
     for (const r of v) { (VEND[r.empresa] = VEND[r.empresa] || {})[r.data] = +r.valor; if (!ultVenda || r.data > ultVenda) ultVenda = r.data; }
-    SALDO = {};
-    for (const r of (s.data || []).concat(c.data || [])) SALDO[r.empresa] = (SALDO[r.empresa] || 0) + +r.saldo;
   }
 
-  /* ---------- cálculos ---------- */
+  /* ---------- cálculo ---------- */
   const emps = () => (fEmp === "ALL" ? EMPV.map((e) => e[0]) : [fEmp]);
   const venda = (E, d) => E.reduce((a, e) => a + (VEND[e]?.[d] || 0), 0);
   const somaVendas = (E, ini, fim) => { let a = 0; for (let d = ini; d <= fim; d = addD(d, 1)) a += venda(E, d); return a; };
-  const ehAR = (t) => /^AR\s*-/i.test(t.r.trim());
   const valorTit = (t) => (t.m === "USD" && usd > 0 ? t.xm * usd : t.m === "EUR" && eur > 0 ? t.xm * eur : t.x);
+  const incluido = (t) => !excRef.has(t.g) && !excSeg.has(t.s);
 
-  function previsaoDiaria(E) {
-    // retorna função dia -> venda prevista (sem ajuste/simulação)
+  // parcelas de uma compra simulada (k = deslocamento em meses, para achar o melhor mês)
+  function parcelasSim(s, k = 0) {
+    const out = [], tot = +s.valor_total, ent = +s.entrada_valor || 0, n = +s.parcelas || 0;
+    const ajd = (d) => (d < hoje ? hoje : d);
+    if (ent > 0) out.push({ v: ajd(addM(s.entrada_data || hoje, k)), x: ent, tipo: "Entrada" });
+    const resto = tot - ent;
+    if (n > 0 && resto > 0) { const p1 = s.primeira_parcela || addM(s.entrada_data || hoje, 1); for (let i = 0; i < n; i++) out.push({ v: ajd(addM(p1, i + k)), x: resto / n, tipo: `Parcela ${i + 1}/${n}` }); }
+    else if (n === 0 && resto > 0) out.push({ v: ajd(addM(s.entrada_data || hoje, k)), x: resto, tipo: "À vista" });
+    return out.map((p) => ({ ...p, e: s.empresa, s: "COMPRA SIMULADA", d: "", f: s.descricao, r: p.tipo, g: "SIMULAÇÃO", sim: s.id }));
+  }
+
+  function previsao(E) {
     const ult = ultVenda || addD(hoje, -1);
     const atual = somaVendas(E, addD(ult, -89), ult), ant = somaVendas(E, addD(ult, -453), addD(ult, -364));
     const fator = ant > 0 ? atual / ant : null, media = atual / 90;
-    return { fator, media, f: (d) => { const aa = venda(E, addD(d, -364)); return fator && aa ? aa * fator : media; } };
+    return { fator, f: (d) => { const aa = venda(E, addD(d, -364)); return fator && aa ? aa * fator : media; } };
   }
 
-  function calcular() {
-    const E = emps();
-    const ini = hoje, B = [];
-    if (modo === "sem") { const w0 = segunda(hoje); for (let i = 0; i < semanas; i++) { const a = addD(w0, i * 7); B.push({ a, b: addD(a, 6) }); } }
-    else { const d = new Date(hoje + "T12:00:00"); for (let i = 0; i < meses; i++) { const m0 = new Date(d.getFullYear(), d.getMonth() + i, 1), m1 = new Date(d.getFullYear(), d.getMonth() + i + 1, 0); B.push({ a: ymd(m0), b: ymd(m1) }); } }
-    const fim = B[B.length - 1].b;
-    const prev = previsaoDiaria(E);
-    // vendas previstas por dia (de hoje até o fim), com simulação mensal ou ajuste %
+  // opts: { modo, n, sims: [simulações a incluir], desloc: {id, k}, prev }
+  function calcular(opts = {}) {
+    const md = opts.modo || modo, n = opts.n || (md === "sem" ? semanas : meses);
+    const E = emps(), ini = hoje, B = [];
+    if (md === "sem") { const w0 = segunda(hoje); for (let i = 0; i < n; i++) { const a = addD(w0, i * 7); B.push({ a, b: addD(a, 6) }); } }
+    else { const d = new Date(hoje + "T12:00:00"); for (let i = 0; i < n; i++) B.push({ a: ymd(new Date(d.getFullYear(), d.getMonth() + i, 1)), b: ymd(new Date(d.getFullYear(), d.getMonth() + i + 1, 0)) }); }
+    const fim = B[B.length - 1].b, prev = opts.prev || previsao(E);
     const base = {}; for (let d = ini; d <= fim; d = addD(d, 1)) base[d] = prev.f(d);
     const ent = {};
     if (sim > 0) {
-      const meses = {}; for (const d in base) (meses[d.slice(0, 7)] = meses[d.slice(0, 7)] || []).push(d);
-      for (const m in meses) {
-        const y = +m.slice(0, 4), mo = +m.slice(5, 7), diasMes = new Date(y, mo, 0).getDate();
-        const fimMes = `${m}-${String(diasMes).padStart(2, "0")}`;
-        let restMes = 0, diasRest = 0; for (let d = ini > `${m}-01` ? ini : `${m}-01`; d <= fimMes; d = addD(d, 1)) { restMes += base[d] ?? prev.f(d); diasRest++; }
-        for (const d of meses[m]) ent[d] = restMes > 0 ? (base[d] / restMes) * sim * (diasRest / diasMes) : 0;
+      const ms = {}; for (const d in base) (ms[d.slice(0, 7)] = ms[d.slice(0, 7)] || []).push(d);
+      for (const m in ms) {
+        const y = +m.slice(0, 4), mo = +m.slice(5, 7), dm = new Date(y, mo, 0).getDate(), fm = `${m}-${String(dm).padStart(2, "0")}`;
+        let rest = 0, dr = 0; for (let d = ini > `${m}-01` ? ini : `${m}-01`; d <= fm; d = addD(d, 1)) { rest += base[d] ?? prev.f(d); dr++; }
+        for (const d of ms[m]) ent[d] = rest > 0 ? (base[d] / rest) * sim * (dr / dm) : 0;
       }
     } else for (const d in base) ent[d] = base[d] * (1 + aj / 100);
-
     const titsE = TIT.filter((t) => E.includes(t.e));
-    const arFora = comAR ? 0 : titsE.filter((t) => ehAR(t) && t.v <= fim).reduce((s, t) => s + valorTit(t), 0);
-    const tits = comAR ? titsE : titsE.filter((t) => !ehAR(t));
-    const venc = comVenc ? tits.filter((t) => t.v < ini) : [];
-    const W = [];
-    B.forEach(({ a, b }, i) => {
+    const fora = titsE.filter((t) => !incluido(t) && t.v <= fim).reduce((s, t) => s + valorTit(t), 0);
+    let tits = titsE.filter(incluido);
+    const simsInc = (opts.sims || SIMS.filter(conta)).filter((s) => E.includes(s.empresa));
+    for (const s of simsInc) tits = tits.concat(parcelasSim(s, opts.desloc && opts.desloc.id === s.id ? opts.desloc.k : 0));
+    const venc = comVenc ? tits.filter((t) => t.v < ini && !t.sim) : [];
+    const W = B.map(({ a, b }, i) => {
       const it = tits.filter((t) => t.v >= (i === 0 ? ini : a) && t.v <= b).concat(i === 0 ? venc : []);
       let e = 0; for (let d = a < ini ? ini : a; d <= b; d = addD(d, 1)) e += ent[d] || 0;
-      W.push({ a, b, ent: e, sai: it.reduce((s, t) => s + valorTit(t), 0), itens: it, vencidos: i === 0 ? venc.reduce((s, t) => s + valorTit(t), 0) : 0 });
+      const simv = it.filter((t) => t.sim).reduce((s, t) => s + t.x, 0);
+      return { a, b, ent: e, sai: it.reduce((s, t) => s + (t.sim ? t.x : valorTit(t)), 0), simv, itens: it, vencidos: i === 0 ? venc.reduce((s, t) => s + valorTit(t), 0) : 0 };
     });
     const saldo0 = E.reduce((a, e) => a + (SALDO[e] || 0), 0);
     let s = saldo0; for (const w of W) { s += w.ent - w.sai; w.saldo = s; }
-    const totE = W.reduce((a, w) => a + w.ent, 0), totS = W.reduce((a, w) => a + w.sai, 0);
+    const totE = W.reduce((a, w) => a + w.ent, 0), totS = W.reduce((a, w) => a + w.sai, 0), totSim = W.reduce((a, w) => a + w.simv, 0);
     const min = W.reduce((m, w) => (!m || w.saldo < m.saldo ? w : m), null);
-    const sobraDesejada = totS * margem / 100, saldoFim = saldo0 + totE - totS;
-    const aumento = saldoFim >= sobraDesejada ? 0 : totE > 0 ? (sobraDesejada - saldoFim) / totE : null;
-    return { E, W, saldo0, totE, totS, min, aumento, saldoFim, prev, fim, arFora };
+    const sobra = totS * margem / 100, saldoFim = saldo0 + totE - totS;
+    const aumento = saldoFim >= sobra ? 0 : totE > 0 ? (sobra - saldoFim) / totE : null;
+    return { E, W, saldo0, totE, totS, totSim, min, aumento, saldoFim, prev, fim, fora, md };
+  }
+
+  /* ---------- veredito das simulações ---------- */
+  function veredito(s) {
+    const E = emps(); if (!E.includes(s.empresa)) return { cls: "", txt: `Não entra na empresa selecionada (${short(s.empresa)}).` };
+    const p = parcelasSim(s); const ultima = p.reduce((m, x) => (x.v > m ? x.v : m), hoje);
+    const nW = Math.min(104, Math.max(26, Math.ceil((new Date(ultima) - new Date(segunda(hoje))) / 864e5 / 7) + 5));
+    const outras = SIMS.filter((x) => conta(x) && x.id !== s.id), prev = previsao(E);
+    const sem = calcular({ modo: "sem", n: nW, sims: outras, prev }), com = calcular({ modo: "sem", n: nW, sims: outras.concat([s]), prev });
+    const quando = (w) => `semana de ${ddmm(w.a)}`;
+    let txt, cls;
+    if (com.min.saldo >= 0) { cls = "ok"; txt = `✅ Pode comprar: o menor saldo fica em ${brl(com.min.saldo)} (${quando(com.min)}).`; }
+    else if (sem.min.saldo < 0) { cls = "warn"; txt = `⚠️ O caixa já fica negativo sem essa compra (${brl(sem.min.saldo)}, ${quando(sem.min)}). Com ela, o pior saldo vai para ${brl(com.min.saldo)} (${quando(com.min)}).`; }
+    else { cls = "hot"; txt = `❌ Não recomendo nesta data: o saldo fica negativo em ${brl(com.min.saldo)} na ${quando(com.min)}.`; }
+    if (com.min.saldo < 0) {
+      // sem a compra o caixa é positivo: procura o 1º mês em que ele continua positivo com a compra;
+      // sem a compra o caixa já é negativo: procura o 1º mês em que a compra não piora o pior momento
+      const jaNeg = sem.min.saldo < 0;
+      let achou = null;
+      for (let k = 1; k <= 12 && !achou; k++) {
+        const nn = Math.min(104, nW + Math.ceil(k * 4.35));
+        const r = calcular({ modo: "sem", n: nn, sims: outras.concat([s]), desloc: { id: s.id, k }, prev });
+        const base = jaNeg ? calcular({ modo: "sem", n: nn, sims: outras, prev }).min.saldo : 0;
+        if (jaNeg ? r.min.saldo >= base - 1 : r.min.saldo >= 0) achou = { k, r };
+      }
+      const ini1 = achou && parcelasSim(s, achou.k)[0]?.v;
+      if (achou && !jaNeg) txt += ` Sugestão: começando em ${nomeMes(ini1)} (${dmy(ini1)}), o saldo não fica negativo (menor saldo ${brl(achou.r.min.saldo)}).`;
+      else if (achou) txt += ` Sugestão: começando em ${nomeMes(ini1)} (${dmy(ini1)}), a compra já não piora o pior momento do caixa.`;
+      else txt += " Adiando até 12 meses, a compra ainda pesa no pior momento do caixa: vale rever o valor ou o parcelamento.";
+    }
+    return { cls, txt };
   }
 
   /* ---------- desenho ---------- */
   const rot = (x) => (modo === "sem" ? `semana ${ddmm(x.a)}` : nomeMes(x.a));
-  function grafico(W) {
-    const w = 1000, h = 320, pl = 70, pr = 16, pt = 16, pb = 44, n = W.length, cw = (w - pl - pr) / n;
+  function grafico(R) {
+    const W = R.W, w = 1000, h = 330, pl = 70, pr = 16, pt = 24, pb = 44, n = W.length, cw = (w - pl - pr) / n;
     const vals = W.flatMap((x) => [x.ent, x.sai, x.saldo, 0]);
     let mx = Math.max(...vals), mn = Math.min(...vals); if (mx === mn) mx = mn + 1;
-    const pad = (mx - mn) * 0.08; mx += pad; if (mn < 0) mn -= pad;
+    const pad = (mx - mn) * 0.1; mx += pad; if (mn < 0) mn -= pad;
     const y = (v) => pt + (mx - v) / (mx - mn) * (h - pt - pb);
-    const ticks = []; const step = Math.pow(10, Math.floor(Math.log10((mx - mn) / 4))); const st = [1, 2, 2.5, 5, 10].map((k) => k * step).find((s) => (mx - mn) / s <= 5) || step * 10;
+    const ticks = [], step = Math.pow(10, Math.floor(Math.log10((mx - mn) / 4))), st = [1, 2, 2.5, 5, 10].map((k) => k * step).find((s) => (mx - mn) / s <= 5) || step * 10;
     for (let v = Math.ceil(mn / st) * st; v <= mx; v += st) ticks.push(v);
     const bw = Math.min(26, cw * 0.32);
-    let svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Vendas previstas, pagamentos e saldo projetado por semana" style="display:block;font:12px Inter,sans-serif">`;
-    for (const v of ticks) svg += `<line x1="${pl}" x2="${w - pr}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? "#9a9db0" : "#e6e7ec"}"/><text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" fill="#5b5f6b">${(Math.abs(v) < 0.5 ? 0 : v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil</text>`;
+    let svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Vendas previstas, pagamentos e saldo projetado" style="display:block;font:12px Inter,sans-serif">`;
+    for (const v of ticks) svg += `<line x1="${pl}" x2="${w - pr}" y1="${y(v)}" y2="${y(v)}" stroke="${Math.abs(v) < 1e-6 ? "#9a9db0" : "#e6e7ec"}"/><text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" fill="#5b5f6b">${milc(v)}</text>`;
     W.forEach((x, i) => {
-      const cx = pl + cw * i + cw / 2;
+      const cx = pl + cw * i + cw / 2, real = x.sai - x.simv;
       svg += `<rect x="${cx - bw - 1}" y="${y(Math.max(x.ent, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.ent))}" fill="#000064" rx="2"><title>${rot(x)}: vendas previstas ${brl(x.ent)}</title></rect>`;
-      svg += `<rect x="${cx + 1}" y="${y(Math.max(x.sai, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.sai))}" fill="#a3a5d6" rx="2"><title>${rot(x)}: a pagar ${brl(x.sai)}</title></rect>`;
+      svg += `<rect x="${cx + 1}" y="${y(Math.max(real, 0))}" width="${bw}" height="${Math.abs(y(0) - y(real))}" fill="#a3a5d6" rx="2"><title>${rot(x)}: a pagar ${brl(real)}</title></rect>`;
+      if (x.simv > 0) svg += `<rect x="${cx + 1}" y="${y(x.sai)}" width="${bw}" height="${Math.abs(y(real) - y(x.sai))}" fill="#c2410c" rx="2"><title>${rot(x)}: compras simuladas ${brl(x.simv)}</title></rect>`;
       svg += `<text x="${cx}" y="${h - pb + 18}" text-anchor="middle" fill="#5b5f6b">${modo === "sem" ? ddmm(x.a) : nomeMes(x.a)}</text>`;
     });
-    const pts = W.map((x, i) => `${pl + cw * i + cw / 2},${y(x.saldo)}`).join(" ");
-    svg += `<polyline points="${pts}" fill="none" stroke="#1a7f4b" stroke-width="2.5"/>`;
+    svg += `<polyline points="${W.map((x, i) => `${pl + cw * i + cw / 2},${y(x.saldo)}`).join(" ")}" fill="none" stroke="#1a7f4b" stroke-width="2.5"/>`;
     W.forEach((x, i) => {
       const cx = pl + cw * i + cw / 2, cy = y(x.saldo), neg = x.saldo < 0, cor = neg ? "#f14925" : "#1a7f4b";
-      const txt = (x.saldo / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " mil";
       svg += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${cor}" stroke="#fff" stroke-width="1.5"><title>Saldo projetado ao fim de ${rot(x)}: ${brl(x.saldo)}</title></circle>`;
-      svg += `<text x="${cx}" y="${neg ? cy + 18 : cy - 10}" text-anchor="middle" font-weight="600" fill="${cor}" paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round">${txt}</text>`;
+      svg += `<text x="${cx}" y="${neg ? cy + 18 : cy - 10}" text-anchor="middle" font-weight="600" fill="${cor}" paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round">${milc(x.saldo)}</text>`;
     });
-    svg += `<text x="${pl}" y="${h - 6}" fill="#5b5f6b">${modo === "sem" ? "semana iniciada em (segunda-feira)" : "mês"}</text></svg>`;
-    return svg;
+    return svg + `<text x="${pl}" y="${h - 6}" fill="#5b5f6b">${modo === "sem" ? "semana iniciada em (segunda-feira)" : "mês"}</text></svg>`;
+  }
+
+  function chips(R) {
+    const c = [];
+    c.push(sim > 0 ? `Vendas: ${brl(sim)}/mês (simulado)` : `Vendas: previsão${aj ? " " + (aj > 0 ? "+" : "") + aj + "%" : ""}${R.prev.fator ? ` (ano anterior × ${R.prev.fator.toLocaleString("pt-BR", { maximumFractionDigits: 2 })})` : " (média 90 dias)"}`);
+    c.push(`Margem ${margem}%`);
+    c.push(`Vencidos: ${comVenc ? "incluídos" : "fora"}`);
+    if (usd || eur) c.push(`Câmbio: ${usd ? "US$ " + fmt(usd) : ""}${usd && eur ? " · " : ""}${eur ? "€ " + fmt(eur) : ""}`);
+    const fr = [...excRef].filter((g) => TIT.some((t) => t.g === g)), fs = [...excSeg];
+    c.push(fr.length || fs.length ? `Fora: ${fr.concat(fs).slice(0, 4).join(", ")}${fr.length + fs.length > 4 ? ` +${fr.length + fs.length - 4}` : ""} (${milc(R.fora)})` : "Todas as referências");
+    const ns = SIMS.filter(conta).filter((s) => R.E.includes(s.empresa)).length;
+    c.push(ns ? `${ns} compra${ns > 1 ? "s" : ""} simulada${ns > 1 ? "s" : ""} (${milc(R.totSim)})` : "Sem compras simuladas");
+    return c.map((t, i) => `<span class="chip${i === c.length - 1 && ns ? " chipsim" : ""}">${esc(t)}</span>`).join("");
+  }
+
+  function renderSims() {
+    $("secSims").style.display = SIMS.length ? "" : "none";
+    $("xSims").innerHTML = SIMS.map((s) => {
+      const pode = podeEditar("fluxo", s.empresa), ativaStatus = s.status === "Simulação" || s.status.startsWith("Aprovada");
+      const v = ativaStatus ? veredito(s) : null;
+      const p = parcelasSim(s), np = +s.parcelas || 0, ent = +s.entrada_valor || 0;
+      const forma = [ent > 0 ? `entrada ${brl(ent)} em ${dmy(s.entrada_data || hoje)}` : "", np > 0 ? `${np}× de ${brl((s.valor_total - ent) / np)} a partir de ${dmy(s.primeira_parcela || p[ent > 0 ? 1 : 0]?.v)}` : ""].filter(Boolean).join(" + ");
+      return `<div class="simcard ${conta(s) ? "" : "off"}">
+        <div class="ahead"><div><b>${esc(s.descricao)}</b> · ${short(s.empresa)} · <b>${brl(+s.valor_total)}</b><div class="mute">${esc(forma)}</div></div>
+          <div class="apr">${pode ? `<label class="chk2"><input type="checkbox" data-ativa="${s.id}" ${s.ativa ? "checked" : ""} ${ativaStatus ? "" : "disabled"}> Considerar na projeção</label>
+            <select data-st="${s.id}" class="st-${s.status.startsWith("Aprovada") ? "Parcial" : s.status.startsWith("Lançada") ? "Aprovado" : ""}" aria-label="Status">${STATUS.map((o) => `<option ${o === s.status ? "selected" : ""}>${o}</option>`).join("")}</select>
+            <button data-edit="${s.id}">Editar</button>` : `<span class="tag">${esc(s.status)}</span>`}</div></div>
+        ${v ? `<div class="verd ${v.cls}">${esc(v.txt)}</div>` : `<div class="mute" style="margin-top:6px">${s.status === "Lançada no Volpe" ? "Já lançada no Volpe: fica fora da projeção para não contar duas vezes." : "Descartada: fora da projeção."}</div>`}
+        ${s.observacao ? `<div class="obs">📝 ${esc(s.observacao)}</div>` : ""}
+        <div class="mute" style="font-size:12px;margin-top:6px">Criada por ${esc(NOMES[s.criado_por] || "–")} em ${when(s.criado_em)}${s.atualizado_em && s.atualizado_em !== s.criado_em ? ` · alterada por ${esc(NOMES[s.atualizado_por] || "–")} em ${when(s.atualizado_em)}` : ""}${s.ativa || !ativaStatus ? "" : " · <b>desligada da projeção</b>"}</div>
+      </div>`;
+    }).join("");
   }
 
   function render() {
     const R = calcular(), W = R.W;
     $("kSaldo").textContent = mil(R.saldo0);
     $("kEnt").textContent = mil(R.totE); $("kEntS").textContent = sim > 0 ? `venda mensal simulada ${brl(sim)}` : aj ? `previsão ${aj > 0 ? "+" : ""}${aj}%` : R.prev.fator ? `ano anterior × ${R.prev.fator.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} (tendência)` : "média dos últimos 90 dias";
-    $("kSai").textContent = mil(R.totS); $("kSaiS").textContent = [W[0]?.vencidos ? `inclui ${brl(W[0].vencidos)} vencidos` : `até ${dmy(R.fim)}`, R.arFora ? `sem ${mil(R.arFora)} do AR` : comAR ? "com investimento do AR" : ""].filter(Boolean).join(" · ");
+    $("kSai").textContent = mil(R.totS); $("kSaiS").textContent = [W[0]?.vencidos ? `inclui ${brl(W[0].vencidos)} vencidos` : `até ${dmy(R.fim)}`, R.totSim ? `e ${milc(R.totSim)} simulados` : ""].filter(Boolean).join(" ");
     $("kMin").textContent = mil(R.min.saldo); $("kMin").className = "num " + (R.min.saldo < 0 ? "neg" : "pos");
     $("kMinS").textContent = modo === "sem" ? `semana de ${dmy(R.min.a)}` : `fim de ${nomeMes(R.min.a)}`;
     const kN = (t, v, cls, sub) => { $("kNecT").textContent = t; $("kNec").textContent = v; $("kNec").className = "num " + cls; $("kNecS").textContent = sub; };
@@ -194,45 +302,128 @@ export async function telaFluxo(main) {
     else if (R.aumento > 0) kN("Vendas precisam subir", "+" + (R.aumento * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", "neg", `vender ${mil(R.totE * (1 + R.aumento))} no período (margem ${margem}%)`);
     else if (R.min.saldo < 0) kN("Falta caixa no caminho", mil(-R.min.saldo), "neg", `pior ${modo === "sem" ? "semana " + ddmm(R.min.a) : "mês " + nomeMes(R.min.a)}; no fim do período sobra ${mil(R.saldoFim)}`);
     else kN("Vendas cobrem tudo?", "Sim", "pos", `sobra ${mil(R.saldoFim)} no fim (margem ${margem}%)`);
+    $("xPrem").innerHTML = chips(R);
     $("xBase").textContent = `Vendas do Volpe até ${dmy(ultVenda)} · projeção a partir de hoje (${dmy(hoje)}) · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha`;
-    $("xChart").innerHTML = grafico(W);
-    const td = (v, cls = "") => `<td class="${cls} ${v < 0 ? "neg" : ""}">${fmt(v)}</td>`;
+    $("legSim").style.display = R.totSim ? "" : "none";
     $("xTitG").textContent = modo === "sem" ? "Vendas × pagamentos por semana" : "Vendas × pagamentos por mês";
+    $("xChart").innerHTML = grafico(R);
     $("xTitT").textContent = modo === "sem" ? "Semana a semana" : "Mês a mês";
     $("xTitS").textContent = modo === "sem" ? "Clique numa semana para ver o que vence nela." : "Clique num mês para ver o que vence nele. O mês atual conta a partir de hoje.";
-    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th><th>Vendas previstas</th><th>A pagar</th><th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
+    const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`, cs = R.totSim > 0;
+    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th><th>Vendas previstas</th><th>A pagar</th>${cs ? "<th>Compras simuladas</th>" : ""}<th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
       W.map((w, i) => {
         const res = w.ent - w.sai;
-        let html = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" data-i="${i}" aria-expanded="${aberta === i}">${modo === "sem" ? `${ddmm(w.a)} a ${ddmm(w.b)}` : nomeMes(w.a)}</button>${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${td(w.ent)}${td(w.sai)}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? `<span class="tag warn">${modo === "sem" ? "semana" : "mês"} no vermelho</span>` : ""}</td></tr>`;
-        if (aberta === i) html += `<tr><td colspan="6" class="l" style="background:var(--soft);white-space:normal;padding:14px">${detalhe(w, R.E)}</td></tr>`;
-        return html;
-      }).join("") +
-      `</tbody><tfoot><tr><td>Total</td>${td(R.totE)}${td(R.totS)}${td(R.totE - R.totS)}<td></td><td></td></tr></tfoot>`;
+        let h = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" aria-expanded="${aberta === i}">${modo === "sem" ? `${ddmm(w.a)} a ${ddmm(w.b)}` : nomeMes(w.a)}</button>${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${td(w.ent)}${td(w.sai - w.simv)}${cs ? `<td>${w.simv ? fmt(w.simv) : ""}</td>` : ""}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? `<span class="tag warn">${modo === "sem" ? "semana" : "mês"} no vermelho</span>` : ""}</td></tr>`;
+        if (aberta === i) h += `<tr><td colspan="${cs ? 7 : 6}" class="l" style="background:var(--soft);white-space:normal;padding:14px">${detalhe(w, R.E)}</td></tr>`;
+        return h;
+      }).join("") + `</tbody><tfoot><tr><td>Total</td>${td(R.totE)}${td(R.totS - R.totSim)}${cs ? `<td>${fmt(R.totSim)}</td>` : ""}${td(R.totE - R.totS)}<td></td><td></td></tr></tfoot>`;
+    renderSims();
   }
 
   function detalhe(w, E) {
-    if (!w.itens.length) return '<p class="mute">Nada vence nesta semana.</p>';
-    const it = w.itens, soma = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? valorTit(t) : 0), 0);
+    if (!w.itens.length) return '<p class="mute">Nada vence neste período.</p>';
+    const it = w.itens, vt = (t) => (t.sim ? t.x : valorTit(t)), soma = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? vt(t) : 0), 0);
     const cab = (t) => `<thead><tr><th>${t}</th>${E.map((e) => `<th>${short(e)}</th>`).join("")}<th>Total</th></tr></thead>`;
-    const linha = (rot, arr) => `<tr><td>${rot}</td>${E.map((e) => { const v = soma(arr, e); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(soma(arr))}</b></td></tr>`;
+    const linha = (r, arr) => `<tr><td>${r}</td>${E.map((e) => { const v = soma(arr, e); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(soma(arr))}</b></td></tr>`;
     const rod = `<tfoot><tr><td>Total</td>${E.map((e) => `<td>${fmt(soma(it, e))}</td>`).join("")}<td>${fmt(soma(it))}</td></tr></tfoot>`;
     let grupos;
     if (modo === "sem") grupos = [...new Set(it.map((t) => t.v))].sort().map((d) => [dmy(d) + (d < hoje ? ' <span class="tag hot">vencido</span>' : ""), it.filter((t) => t.v === d)]);
     else {
       grupos = []; const vencs = it.filter((t) => t.v < hoje);
       if (vencs.length) grupos.push(['Vencidos <span class="tag hot">em aberto</span>', vencs]);
-      for (let a = segunda(w.a); a <= w.b; a = addD(a, 7)) { const s0 = a < w.a ? w.a : a, s1 = addD(a, 6) > w.b ? w.b : addD(a, 6); const arr = it.filter((t) => !vencs.includes(t) && t.v >= s0 && t.v <= s1); if (arr.length) grupos.push([`${ddmm(s0)} a ${ddmm(s1)}`, arr]); }
+      for (let a = segunda(w.a); a <= w.b; a = addD(a, 7)) { const s0 = a < w.a ? w.a : a, s1 = addD(a, 6) > w.b ? w.b : addD(a, 6); const arr = it.filter((t) => t.v >= hoje && t.v >= s0 && t.v <= s1); if (arr.length) grupos.push([`${ddmm(s0)} a ${ddmm(s1)}`, arr]); }
     }
-    const segs = [...new Set(it.map((t) => t.s || "(sem segmento)"))].map((sg) => [sg, it.filter((t) => (t.s || "(sem segmento)") === sg)]).sort((x, y) => soma(y[1]) - soma(x[1]));
-    const lista = it.slice().sort((x, y) => x.v.localeCompare(y.v) || valorTit(y) - valorTit(x));
+    const segs = [...new Set(it.map((t) => t.s))].map((sg) => [sg, it.filter((t) => t.s === sg)]).sort((x, y) => soma(y[1]) - soma(x[1]));
+    const lista = it.slice().sort((x, y) => x.v.localeCompare(y.v) || vt(y) - vt(x));
     return `<div class="detw">
       <div class="card"><h3 style="margin:0 0 6px">${modo === "sem" ? "Por vencimento e empresa" : "Por semana e empresa"}</h3><div class="scroll"><table>${cab(modo === "sem" ? "Vencimento" : "Semana")}<tbody>${grupos.map(([r, arr]) => linha(r, arr)).join("")}</tbody>${rod}</table></div></div>
-      <div class="card"><h3 style="margin:0 0 6px">Por segmento e empresa</h3><div class="scroll"><table>${cab("Segmento")}<tbody>${segs.map(([sg, arr]) => linha(esc(sg), arr)).join("")}</tbody>${rod}</table></div>
+      <div class="card"><h3 style="margin:0 0 6px">Por segmento e empresa</h3><div class="scroll"><table>${cab("Segmento")}<tbody>${segs.map(([sg, arr]) => linha(sg === "COMPRA SIMULADA" ? '<span class="tag simtag">COMPRA SIMULADA</span>' : esc(sg), arr)).join("")}</tbody>${rod}</table></div>
         <details class="v" style="margin-top:8px"><summary class="mute">Ver os ${lista.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
-          lista.map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(valorTit(t))}</td></tr>`).join("")}</tbody></table></div></details></div>
+          lista.map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(vt(t))}</td></tr>`).join("")}</tbody></table></div></details></div>
     </div>`;
   }
 
+  /* ---------- painel de premissas ---------- */
+  function listas() {
+    const R = calcular({}), fim = R.fim, E = emps();
+    const base = TIT.filter((t) => E.includes(t.e) && t.v <= fim);
+    const porRef = {}; for (const t of base) porRef[t.g] = (porRef[t.g] || 0) + valorTit(t);
+    for (const g of excRef) if (!(g in porRef)) porRef[g] = 0;
+    const q = $("rBusca").value.trim().toUpperCase();
+    const refs = Object.entries(porRef).filter(([g]) => !q || g.includes(q)).sort((a, b) => (excRef.has(b[0]) - excRef.has(a[0])) || b[1] - a[1]);
+    $("rLista").innerHTML = refs.map(([g, v]) => `<label class="citem"><input type="checkbox" data-ref="${esc(g)}" ${excRef.has(g) ? "" : "checked"}><span>${esc(g)}</span><span class="mute">${fmt(v)}</span></label>`).join("") || '<p class="mute">Nada encontrado.</p>';
+    const porSeg = {}; for (const t of base) porSeg[t.s] = (porSeg[t.s] || 0) + valorTit(t);
+    $("sLista").innerHTML = Object.entries(porSeg).sort((a, b) => b[1] - a[1]).map(([sg, v]) => `<label class="citem"><input type="checkbox" data-seg="${esc(sg)}" ${excSeg.has(sg) ? "" : "checked"}><span>${esc(sg)}</span><span class="mute">${fmt(v)}</span></label>`).join("");
+  }
+  const abrir = (id) => $(id).classList.add("on");
+  const fechar = (id) => $(id).classList.remove("on");
+  $("bAjustar").onclick = () => { listas(); abrir("ovPrem"); $("fPrem").focus(); };
+  $("fPrem").onclick = () => fechar("ovPrem");
+  $("ovPrem").addEventListener("click", (e) => { if (e.target.id === "ovPrem") fechar("ovPrem"); });
+  $("rBusca").addEventListener("input", listas);
+  $("rLista").addEventListener("change", (e) => { const g = e.target.dataset.ref; if (g === undefined) return; e.target.checked ? excRef.delete(g) : excRef.add(g); render(); });
+  $("sLista").addEventListener("change", (e) => { const g = e.target.dataset.seg; if (g === undefined) return; e.target.checked ? excSeg.delete(g) : excSeg.add(g); render(); });
+  $("rTodas").onclick = () => { excRef.clear(); listas(); render(); };
+  $("rPadrao").onclick = () => { excRef = new Set(EXC_PADRAO); listas(); render(); };
+  $("sTodos").onclick = () => { excSeg.clear(); listas(); render(); };
+  const num = (id, set) => $(id).addEventListener("change", (e) => { set(parse(e.target.value)); render(); });
+  num("sAj", (v) => (aj = v)); num("sSim", (v) => (sim = v)); num("sMar", (v) => (margem = v)); num("sUsd", (v) => (usd = v)); num("sEur", (v) => (eur = v));
+  $("sVenc").onchange = (e) => { comVenc = e.target.checked; render(); };
+
+  /* ---------- simulador ---------- */
+  let editando = null;
+  function resumoForm() {
+    const tot = parse($("mTot").value), ent = parse($("mEnt").value), n = parseInt($("mPar").value) || 0;
+    $("mResumo").textContent = tot > 0 ? (n > 0 ? `${ent > 0 ? `Entrada de ${brl(ent)} + ` : ""}${n} parcela${n > 1 ? "s" : ""} de ${brl((tot - ent) / n)}` : `Pagamento único de ${brl(tot - ent)}${ent > 0 ? ` + entrada ${brl(ent)}` : ""}`) : "";
+  }
+  ["mTot", "mEnt", "mPar"].forEach((id) => $(id).addEventListener("input", resumoForm));
+  function abrirSim(s) {
+    editando = s || null;
+    $("tSim").textContent = s ? "Editar simulação" : "Simular compra";
+    $("mDesc").value = s?.descricao || ""; $("mEmp").value = s?.empresa || (fEmp !== "ALL" && EDIT.some((e) => e[0] === fEmp) ? fEmp : EDIT[0]?.[0]);
+    $("mTot").value = s ? fmt(s.valor_total) : ""; $("mEnt").value = s && +s.entrada_valor ? fmt(s.entrada_valor) : "";
+    $("mEntD").value = s?.entrada_data || hoje; $("mPar").value = s ? s.parcelas : 1; $("mPar1").value = s?.primeira_parcela || addM(hoje, 1);
+    $("mSt").value = s?.status || "Simulação"; $("mObs").value = s?.observacao || "";
+    $("mExcluir").style.display = s ? "" : "none"; $("mMsg").textContent = ""; resumoForm();
+    abrir("ovSim"); $("mDesc").focus();
+  }
+  if ($("bNovaSim")) $("bNovaSim").onclick = () => abrirSim(null);
+  $("fSim").onclick = () => fechar("ovSim");
+  $("ovSim").addEventListener("click", (e) => { if (e.target.id === "ovSim") fechar("ovSim"); });
+  $("fmSim").onsubmit = async (e) => {
+    e.preventDefault();
+    const tot = parse($("mTot").value), ent = parse($("mEnt").value), n = parseInt($("mPar").value);
+    const m = $("mMsg"); m.className = "msg err";
+    if (!(tot > 0)) { m.textContent = "Informe o valor total."; return; }
+    if (ent > tot) { m.textContent = "A entrada não pode ser maior que o total."; return; }
+    if (isNaN(n) || n < 0 || n > 120) { m.textContent = "Número de parcelas entre 0 e 120."; return; }
+    const row = { descricao: $("mDesc").value.trim(), empresa: $("mEmp").value, valor_total: tot, entrada_valor: ent || 0, entrada_data: $("mEntD").value || hoje, parcelas: n, primeira_parcela: $("mPar1").value || null, status: $("mSt").value, observacao: $("mObs").value.trim() || null, atualizado_por: ctx.user.id, atualizado_em: new Date().toISOString() };
+    row.ativa = !["Lançada no Volpe", "Descartada"].includes(row.status);
+    m.className = "msg"; m.textContent = "Salvando…";
+    const { error } = editando ? await sb.from("simulacoes").update(row).eq("id", editando.id) : await sb.from("simulacoes").insert(row);
+    if (error) { m.className = "msg err"; m.textContent = "Não foi possível salvar: " + error.message; return; }
+    fechar("ovSim"); await carregarSims(); render();
+    $("secSims").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("mExcluir").onclick = async () => {
+    if (!editando || !confirm(`Excluir a simulação "${editando.descricao}"?`)) return;
+    const { error } = await sb.from("simulacoes").delete().eq("id", editando.id);
+    if (error) { $("mMsg").className = "msg err"; $("mMsg").textContent = error.message; return; }
+    fechar("ovSim"); await carregarSims(); render();
+  };
+  $("xSims").addEventListener("click", (e) => { const id = e.target.dataset.edit; if (id) abrirSim(SIMS.find((s) => String(s.id) === id)); });
+  $("xSims").addEventListener("change", async (e) => {
+    const t = e.target, idA = t.dataset.ativa, idS = t.dataset.st; if (!idA && !idS) return;
+    const row = { atualizado_por: ctx.user.id, atualizado_em: new Date().toISOString() };
+    if (idA) row.ativa = t.checked;
+    if (idS) { row.status = t.value; row.ativa = !["Lançada no Volpe", "Descartada"].includes(t.value); }
+    const { error } = await sb.from("simulacoes").update(row).eq("id", idA || idS);
+    if (error) alert("Não foi possível salvar: " + error.message);
+    await carregarSims(); render();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("ovPrem")?.classList.remove("on"); $("ovSim")?.classList.remove("on"); } });
+
+  /* ---------- filtros e atualização ---------- */
   $("xTab").addEventListener("click", (e) => { const tr = e.target.closest("tr.wk"); if (!tr) return; const i = +tr.dataset.i; aberta = aberta === i ? null : i; render(); });
   $("xEmp").onchange = (e) => { fEmp = e.target.value; render(); };
   const OPC = { sem: [[5, "Próximas 5 semanas"], [9, "Próximas 9 semanas"], [13, "Próximas 13 semanas"], [17, "Próximas 17 semanas"], [26, "Próximas 26 semanas"]], mes: [[3, "Próximos 3 meses"], [6, "Próximos 6 meses"], [12, "Próximos 12 meses"]] };
@@ -240,20 +431,15 @@ export async function telaFluxo(main) {
   opcoes();
   $("xSem").onchange = (e) => { if (modo === "sem") semanas = +e.target.value; else meses = +e.target.value; aberta = null; render(); };
   $("xModo").addEventListener("click", (e) => { const m = e.target.dataset.m; if (!m || m === modo) return; modo = m; aberta = null; for (const b of $("xModo").children) b.setAttribute("aria-pressed", b.dataset.m === m); opcoes(); render(); });
-  const num = (id, set) => { $(id).addEventListener("change", (e) => { set(parse(e.target.value)); render(); }); };
-  num("sAj", (v) => (aj = v)); num("sSim", (v) => (sim = v)); num("sMar", (v) => (margem = v)); num("sUsd", (v) => (usd = v)); num("sEur", (v) => (eur = v));
-  $("sVenc").onchange = (e) => { comVenc = e.target.checked; render(); };
-  $("sAR").onchange = (e) => { comAR = e.target.checked; render(); };
-  $("xAtual").onclick = async () => { await carregar(); if (main.isConnected) render(); };
 
   const timer = setInterval(async () => {
     if (!main.isConnected) { clearInterval(timer); return; }
+    if ($("ovPrem").classList.contains("on") || $("ovSim").classList.contains("on")) return;
     const foco = document.activeElement;
     if (foco && main.contains(foco) && /INPUT|SELECT|TEXTAREA/.test(foco.tagName)) return;
     try {
       const alt = await status();
-      if (alt && alt !== ALTER) await carregar();
-      else { const [s, c] = await Promise.all([sb.from("saldos_bancarios").select("empresa,saldo"), sb.from("caixas_internos").select("empresa,saldo")]); SALDO = {}; for (const r of (s.data || []).concat(c.data || [])) SALDO[r.empresa] = (SALDO[r.empresa] || 0) + +r.saldo; }
+      if (alt && alt !== ALTER) await carregar(); else await Promise.all([carregarSaldos(), carregarSims()]);
       if (main.isConnected) render();
     } catch (e) {}
   }, 30000);

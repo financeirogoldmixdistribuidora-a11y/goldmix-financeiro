@@ -1,5 +1,5 @@
 /* Goldmix Financeiro — azul #000064, laranja #f14925 só para falta/alerta, preto e cinza claro */
-:root{color-scheme:light;--bg:#eeeff2;--card:#fff;--ink:#111;--mute:#5b5f6b;--line:#d9dbe1;--hot:#f14925;--ok:#1a7f4b;--bar:#000064;--lim:#a3a5d6;--navy:#000064;--soft:#f5f6f8;--warn:#b86e00}
+:root{color-scheme:light;--bg:#eeeff2;--card:#fff;--ink:#111;--mute:#5b5f6b;--line:#d9dbe1;--hot:#f14925;--ok:#1a7f4b;--bar:#000064;--lim:#a3a5d6;--navy:#000064;--soft:#f5f6f8;--warn:#b86e00;--sim:#c2410c}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif}
@@ -137,3 +137,30 @@ tr.wk:hover td{background:var(--soft)}
 .grid2e{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 @media(max-width:1000px){.grid2e{grid-template-columns:minmax(0,1fr)}}
 header.hero .seg3{background:#fff}header.hero .seg3 button{min-height:42px}
+.hchk{color:#fff;font-size:13px;line-height:1.2;min-height:42px;align-items:center}
+
+/* premissas, simulador */
+.premissas{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:14px;background:rgba(255,255,255,.08);border:1px solid #23237a;border-radius:12px;padding:10px 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:rgba(255,255,255,.12);color:#fff;font-size:13px;padding:4px 10px;border-radius:99px;white-space:nowrap}
+.chip.chipsim{background:var(--sim)}
+.pbtn{display:flex;gap:8px;flex-wrap:wrap}
+.pbtn button{min-height:38px}
+button.hotbtn{background:var(--sim);color:#fff;border-color:var(--sim)}
+button.danger{color:var(--hot);border-color:var(--hot)}
+.simcard{border:1px solid var(--line);border-left:4px solid var(--sim);border-radius:12px;padding:14px;margin-top:12px}
+.simcard.off{opacity:.65;border-left-color:var(--line)}
+.verd{margin-top:8px;padding:8px 12px;border-radius:8px;font-size:15px}
+.verd.ok{background:#e3f4ea;color:#11603a}.verd.hot{background:#fde6e0;color:#a3290f}.verd.warn{background:#fdf0dc;color:#7a4a00}
+.obs{margin-top:8px;font-size:14px;background:var(--soft);padding:6px 10px;border-radius:8px}
+.clist{max-height:340px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:8px}
+.citem{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
+.citem input{min-height:0;width:16px;height:16px}
+.simform{display:grid;gap:12px;margin-top:12px}
+.simform label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.simform .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical}
+.tag.simtag{background:var(--sim);color:#fff;margin:0}
+/* sugestões */
+.sug2{border-top:1px solid var(--line);padding:12px 0}
+.sug2 .resp{margin-top:6px;background:#e3f4ea;padding:8px 10px;border-radius:8px;font-size:14px}
