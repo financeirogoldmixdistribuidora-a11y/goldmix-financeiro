@@ -62,7 +62,7 @@ def salvar_estado(st):
 # ---------- coletas (devolvem as linhas prontas para o Supabase) ----------
 def coleta_titulos():
     return [{'volpe_id': r['id'], 'vencimento': r['venc'], 'empresa': EMP[str(r['emp']).strip()],
-             'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'tipo_doc': cl(r['doc']),
+             'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'seg_cod': cl(r.get('seg_cod')), 'tipo_doc': cl(r['doc']),
              'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
              'valor': round(float(r['valor']), 2), 'moeda': cl(r['moeda']), 'valor_moeda': round(float(r['valor_moeda'] or 0), 2),
              'observacao': cl(r['obs'])}
@@ -82,7 +82,7 @@ def coleta_vendas(dias):
 def coleta_pagos(recentes):
     filtro = "and m.DT_PAGAMENTO >= dateadd(day,-3,cast(getdate() as date))" if recentes else ""
     return sorted([{'rateio_id': r['rateio_id'], 'volpe_id': r['id'], 'vencimento': r['venc'], 'pagamento': r['pag'],
-             'empresa': EMP[str(r['emp']).strip()], 'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'tipo_doc': cl(r['doc']),
+             'empresa': EMP[str(r['emp']).strip()], 'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'seg_cod': cl(r.get('seg_cod')), 'tipo_doc': cl(r['doc']),
              'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
              'valor': round(float(r['valor']), 2), 'valor_pago': round(float(r['valor_pago'] or 0), 2)}
             for r in volpe(ler_sql('titulos_pagos.sql').replace('{FILTRO}', filtro)) if str(r['emp']).strip() in EMP],

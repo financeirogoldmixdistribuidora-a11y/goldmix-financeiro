@@ -174,3 +174,12 @@ label.campo textarea,label.campo select{width:100%}
 .tag.esttag{background:#eceefa;color:#4b4fa8}
 td.estc{color:#4b4fa8;font-style:italic}
 .leg i.hach{background:repeating-linear-gradient(45deg,#a3a5d6 0 3px,#eceefa 3px 6px)}
+/* endividamento */
+.chip.chk3{display:inline-flex;gap:6px;align-items:center}
+.chip.chk3 input[inputmode]{width:70px;min-height:26px;padding:2px 6px;font-size:13px;border-radius:6px}
+.chip.chk3 input[type=checkbox]{min-height:0;width:15px;height:15px}
+table.comp td{vertical-align:top}
+.pc{font-size:12px;margin-top:2px;font-weight:600;color:var(--mute)}
+.pc.ok{color:var(--ok)}.pc.warn{color:var(--warn)}.pc.hot{color:var(--hot)}
+tr.rv td{background:var(--soft)}
+i.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}

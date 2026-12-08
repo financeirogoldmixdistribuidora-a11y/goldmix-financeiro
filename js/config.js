@@ -8,4 +8,4 @@ export const BCO = ["Itaú", "Bradesco", "Inter", "Caixa interno"];
 export const CARD = { AM: "AMERICAN EXPRES", C2: "ELO FILIAL", CB: "CT BRAD", CI: "CARTAO INTER", CM: "CARTAO MATRIZ", CR: "VISA FILIAL" };
 export const PESSOAL = "DESPESA COM PESSOAL";
 export const IMP = ["DESPESAS TRIBUTARIAS", "IMPOSTO SOBRE LUCRO"];
-export const MODULOS = [["pagamentos", "Pagamentos do dia"], ["contas", "Contas a pagar"], ["fluxo", "Fluxo de caixa"]];
+export const MODULOS = [["pagamentos", "Pagamentos do dia"], ["contas", "Contas a pagar"], ["fluxo", "Fluxo de caixa"], ["endiv", "Endividamento"]];

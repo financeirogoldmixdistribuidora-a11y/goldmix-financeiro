@@ -1,5 +1,5 @@
 -- Títulos a pagar em aberto (mesmas regras do BI Alfa / fContasPagar)
-select convert(char(10),m.DT_VENCIMENTO,23) venc, rtrim(m.FK_EMPRESA) emp, rtrim(sp.DS_SEGMENTO) seg_pai, rtrim(s.DS_SEGMENTO) seg,
+select convert(char(10),m.DT_VENCIMENTO,23) venc, rtrim(m.FK_EMPRESA) emp, rtrim(sp.DS_SEGMENTO) seg_pai, rtrim(s.DS_SEGMENTO) seg, ltrim(rtrim(r.FK_SEGMENTO)) seg_cod,
  rtrim(m.FK_DOCUMENTO) doc, rtrim(coalesce(nullif(c.ds_fantasia,''),c.ds_razao)) fornecedor, rtrim(m.DS_REFERENCIA) ref,
  rtrim(r.FK_CENTROCUSTO) cc,
  -- valor original (sem juros de prorrogação)
