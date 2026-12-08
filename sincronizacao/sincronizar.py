@@ -109,7 +109,7 @@ def rodar(completa, st):
         api('POST', 'caixas_internos?on_conflict=empresa', [dict(r, sincronizado_em=ts) for r in c], 'resolution=merge-duplicates')
         st['caixas'] = h; mudou.append(f'caixas_internos: {len(c)} linhas')
         log('caixas_internos', len(c), True)
-    v = coleta_vendas(500 if completa else 1); h = hsh(v)
+    v = coleta_vendas(max(500, (datetime.date.today() - datetime.date(2025, 1, 1)).days + 1) if completa else 1); h = hsh(v)  # completa: desde 01/01/2025 (fechamento)
     chave = 'vendas_full' if completa else 'vendas_hoje'
     if completa or st.get(chave) != h:
         ts = agora()
