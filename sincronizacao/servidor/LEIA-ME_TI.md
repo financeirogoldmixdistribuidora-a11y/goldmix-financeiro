@@ -1,7 +1,7 @@
 # Sincronização Volpe → Sistema Financeiro (para o TI)
 
 **O que é:** um serviço Python que, a cada 30 segundos (seg a sáb, 7h–19h), lê do SQL Server do Volpe
-(login `volplab_read`, **só leitura**) os títulos a pagar em aberto, o saldo dos caixas internos e as vendas por dia, e envia
+(login `volplab_read`, **só leitura**) os títulos a pagar em aberto, o saldo dos caixas internos, as vendas por dia e os títulos já pagos, e envia
 para o banco do sistema financeiro no Supabase (nuvem, região São Paulo). Não grava nada no Volpe.
 
 ## Requisitos da máquina (VM ou container LXC no Proxmox)

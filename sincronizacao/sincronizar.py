@@ -3,10 +3,10 @@
 Uso:
   python sincronizar.py              -> uma sincronização completa (títulos, caixas e 500 dias de vendas)
   python sincronizar.py --continuo   -> fica rodando: a cada 30 s (seg a sáb, 7h-19h) verifica títulos, caixas
-                                        e vendas de hoje/ontem e só grava o que mudou; a cada 30 min recarrega
-                                        o histórico de vendas.
+                                        vendas de hoje/ontem e baixas dos últimos 3 dias, e só grava o que mudou; a cada 30 min recarrega
+                                        o histórico de vendas e a lista completa de títulos pagos.
 Lê as credenciais do arquivo .env desta pasta."""
-import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, pymssql
+import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 from dotenv import dotenv_values
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +79,22 @@ def coleta_vendas(dias):
     return sorted([{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'valor': round(float(r['v'] or 0), 2)}
                    for r in volpe(sql) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa']))
 
+def coleta_pagos(recentes):
+    filtro = "and m.DT_PAGAMENTO >= dateadd(day,-3,cast(getdate() as date))" if recentes else ""
+    return sorted([{'rateio_id': r['rateio_id'], 'volpe_id': r['id'], 'vencimento': r['venc'], 'pagamento': r['pag'],
+             'empresa': EMP[str(r['emp']).strip()], 'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'tipo_doc': cl(r['doc']),
+             'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
+             'valor': round(float(r['valor']), 2), 'valor_pago': round(float(r['valor_pago'] or 0), 2)}
+            for r in volpe(ler_sql('titulos_pagos.sql').replace('{FILTRO}', filtro)) if str(r['emp']).strip() in EMP],
+            key=lambda r: r['rateio_id'])
+
+def gravar_pagos(rows, completa):
+    ts = agora()
+    rows = [dict(r, sincronizado_em=ts) for r in rows]
+    for i in range(0, len(rows), 1000): api('POST', 'titulos_pagos?on_conflict=rateio_id', rows[i:i+1000], 'resolution=merge-duplicates')
+    if completa:  # remove o que deixou de estar pago (ex.: estorno de baixa)
+        api('DELETE', 'titulos_pagos?sincronizado_em=lt.' + urllib.parse.quote(ts))
+
 # ---------- gravação só do que mudou ----------
 def rodar(completa, st):
     mudou = []
@@ -101,6 +117,12 @@ def rodar(completa, st):
         for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
         st[chave] = h; mudou.append(f'vendas_diarias: {len(v)} linhas')
         if completa: log('vendas_diarias', len(v), True)
+    pg = coleta_pagos(recentes=not completa); h = hsh(pg)
+    chave = 'pagos_full' if completa else 'pagos_rec'
+    if completa or st.get(chave) != h:
+        gravar_pagos(pg, completa)
+        st[chave] = h; mudou.append(f'titulos_pagos: {len(pg)} linhas')
+        if completa: log('titulos_pagos', len(pg), True)
     status = {'id': 1, 'verificado_em': agora()}
     if mudou: status['alterado_em'] = status['verificado_em']
     api('POST', 'sincronizacao_status?on_conflict=id', [status], 'resolution=merge-duplicates')
