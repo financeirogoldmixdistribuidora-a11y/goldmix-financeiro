@@ -190,22 +190,27 @@ export async function telaFluxo(main) {
       W.map((w, i) => {
         const res = w.ent - w.sai;
         let html = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" data-i="${i}" aria-expanded="${aberta === i}">${ddmm(w.a)} a ${ddmm(w.b)}</button>${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${td(w.ent)}${td(w.sai)}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? '<span class="tag warn">semana no vermelho</span>' : ""}</td></tr>`;
-        if (aberta === i) html += `<tr><td colspan="6" class="l" style="background:var(--soft);white-space:normal">${detalhe(w)}</td></tr>`;
+        if (aberta === i) html += `<tr><td colspan="6" class="l" style="background:var(--soft);white-space:normal;padding:14px">${detalhe(w, R.E)}</td></tr>`;
         return html;
       }).join("") +
       `</tbody><tfoot><tr><td>Total</td>${td(R.totE)}${td(R.totS)}${td(R.totE - R.totS)}<td></td><td></td></tr></tfoot>`;
   }
 
-  function detalhe(w) {
+  function detalhe(w, E) {
     if (!w.itens.length) return '<p class="mute">Nada vence nesta semana.</p>';
-    const g = {}; for (const t of w.itens) (g[grupo(t)] = g[grupo(t)] || []).push(t);
-    const ord = GRUPOS.filter((k) => g[k]);
-    return `<div class="detgrid">${ord.map((k) => {
-      const it = g[k], tot = it.reduce((s, t) => s + valorTit(t), 0);
-      const forn = {}; for (const t of it) forn[t.f] = (forn[t.f] || 0) + valorTit(t);
-      const top = Object.entries(forn).sort((a, b) => b[1] - a[1]);
-      return `<div><b>${k}</b> · ${brl(tot)}<table class="tit" style="margin-top:4px">${top.slice(0, 8).map(([f, v]) => `<tr><td class="wrapcell">${esc(f)}</td><td>${fmt(v)}</td></tr>`).join("")}${top.length > 8 ? `<tr><td class="mute l">+ ${top.length - 8} fornecedores</td><td>${fmt(top.slice(8).reduce((s, x) => s + x[1], 0))}</td></tr>` : ""}</table></div>`;
-    }).join("")}</div>`;
+    const it = w.itens, soma = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? valorTit(t) : 0), 0);
+    const cab = (t) => `<thead><tr><th>${t}</th>${E.map((e) => `<th>${short(e)}</th>`).join("")}<th>Total</th></tr></thead>`;
+    const linha = (rot, arr) => `<tr><td>${rot}</td>${E.map((e) => { const v = soma(arr, e); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(soma(arr))}</b></td></tr>`;
+    const rod = `<tfoot><tr><td>Total</td>${E.map((e) => `<td>${fmt(soma(it, e))}</td>`).join("")}<td>${fmt(soma(it))}</td></tr></tfoot>`;
+    const datas = [...new Set(it.map((t) => t.v))].sort();
+    const segs = [...new Set(it.map((t) => t.s || "(sem segmento)"))].map((sg) => [sg, it.filter((t) => (t.s || "(sem segmento)") === sg)]).sort((x, y) => soma(y[1]) - soma(x[1]));
+    const lista = it.slice().sort((x, y) => x.v.localeCompare(y.v) || valorTit(y) - valorTit(x));
+    return `<div class="detw">
+      <div class="card"><h3 style="margin:0 0 6px">Por vencimento e empresa</h3><div class="scroll"><table>${cab("Vencimento")}<tbody>${datas.map((d) => linha(dmy(d) + (d < hoje ? ' <span class="tag hot">vencido</span>' : ""), it.filter((t) => t.v === d))).join("")}</tbody>${rod}</table></div></div>
+      <div class="card"><h3 style="margin:0 0 6px">Por segmento e empresa</h3><div class="scroll"><table>${cab("Segmento")}<tbody>${segs.map(([sg, arr]) => linha(esc(sg), arr)).join("")}</tbody>${rod}</table></div>
+        <details class="v" style="margin-top:8px"><summary class="mute">Ver os ${lista.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
+          lista.map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(valorTit(t))}</td></tr>`).join("")}</tbody></table></div></details></div>
+    </div>`;
   }
 
   $("xTab").addEventListener("click", (e) => { const tr = e.target.closest("tr.wk"); if (!tr) return; const i = +tr.dataset.i; aberta = aberta === i ? null : i; render(); });

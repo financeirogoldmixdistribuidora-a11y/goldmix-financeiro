@@ -93,7 +93,7 @@ export async function telaPagamentos(main) {
 <section class="band" id="secVenc" style="padding-top:0"><div class="wrap card venc">
   <div class="ahead"><div><h2>Vencidos ainda em aberto no Volpe</h2>
     <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora dos totais do lote, a não ser que você marque a opção ao lado.</div></div>
-    <label class="chk2"><input type="checkbox" id="cVenc"> Somar ao lote</label></div>
+    <label class="chk2"><input type="checkbox" id="cSomaVenc"> Somar ao lote</label></div>
   <div class="scroll" style="margin-top:10px"><table id="tVenc"></table></div>
   <details class="v"><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
 </div></section>
@@ -209,7 +209,7 @@ export async function telaPagamentos(main) {
     $("tVencLista").innerHTML = `<thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
       V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
   }
-  $("cVenc").onchange = (e) => { somaVenc = e.target.checked; render(); };
+  $("cSomaVenc").onchange = (e) => { somaVenc = e.target.checked; render(); };
 
   /* ---------- transferências ---------- */
   function renderSug() {
