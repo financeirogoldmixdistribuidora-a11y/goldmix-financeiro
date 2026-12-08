@@ -81,7 +81,7 @@ function listaPeriodos(tipo, mesAtual) {
 const inicioDe = (tipo, m) => { const y = m.slice(0, 4), mo = +m.slice(5, 7), n = TIPOS[tipo]; return `${y}-${String(Math.floor((mo - 1) / n) * n + 1).padStart(2, "0")}`; };
 
 export async function telaFechamento(main) {
-  const EMPV = empresasVisiveis("fluxo").concat(empresasVisiveis("endiv").filter((e) => !empresasVisiveis("fluxo").some((x) => x[0] === e[0])));
+  const EMPV = empresasVisiveis("fechamento");
   const hoje = ymd(new Date()), ontem = ymd(new Date(Date.now() - 864e5)), mesAtual = hoje.slice(0, 7);
   let tipo = "M", sel = addM(mesAtual, -1), comp = "aa", fEmp = "ALL", aberto = null;
   let PAGOS = [], VEND = {}, minPag = null, minVend = null, temVenc2025 = false, ultVenda = null;

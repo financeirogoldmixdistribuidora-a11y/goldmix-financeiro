@@ -80,7 +80,14 @@ export async function telaAdmin(main) {
       if (act === "salvar") {
         const linhas = [...box.querySelectorAll("select[data-m]")].filter((s) => s.value).map((s) => ({ usuario_id: uid, modulo: s.dataset.m, empresa: s.dataset.e, pode_editar: s.value === "editar" }));
         const d = await sb.from("permissoes").delete().eq("usuario_id", uid); if (d.error) throw d.error;
-        if (linhas.length) { const i = await sb.from("permissoes").insert(linhas); if (i.error) throw i.error; }
+        if (linhas.length) {
+          const i = await sb.from("permissoes").insert(linhas);
+          if (i.error) { // não deixa a pessoa sem acesso: devolve o que ela tinha
+            const antes = P.filter((p) => p.usuario_id === uid).map(({ usuario_id, modulo, empresa, pode_editar }) => ({ usuario_id, modulo, empresa, pode_editar }));
+            if (antes.length) await sb.from("permissoes").insert(antes);
+            throw new Error(/foreign key|modulo/i.test(i.error.message) ? "Este módulo ainda não existe no banco (falta rodar o arquivo 09 no Supabase). Nada foi alterado." : i.error.message);
+          }
+        }
         P = P.filter((p) => p.usuario_id !== uid).concat(linhas);
         say("Permissões salvas. Valem no próximo acesso (ou ao recarregar a página).");
       } else if (act === "senha") {
