@@ -213,3 +213,4 @@ tr.qtot td{border-top:2px solid var(--line)}tr.qres td{background:var(--soft)}
 .brand span{font:500 15px/1.1 Inter,sans-serif;color:#c9cbef;border-left:1px solid #4b4fa8;padding-left:10px}
 .blogin{justify-content:center;color:var(--navy)}.blogin img.logo{height:64px}.blogin span{color:var(--navy);font-size:20px;border-left-color:var(--line)}
 @media(max-width:860px){.brand img.logo{height:34px}}
+table.perm.simples .und{display:none}table.perm.simples{max-width:520px}

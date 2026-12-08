@@ -50,10 +50,9 @@ export async function telaAdmin(main) {
   function renderLista() {
     $("uLista").classList.remove("mute");
     $("uLista").innerHTML = U.map((u) => `<details data-u="${u.id}"><summary><b>${esc(u.nome)}</b><span class="mute">${esc(u.email)}</span>${u.admin ? '<span class="tag ok">administrador</span>' : ""}${u.ativo ? "" : '<span class="tag hot">desativado</span>'}${u.trocar_senha ? '<span class="tag">aguardando 1º acesso</span>' : ""}</summary>
-      ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><div class="bar" style="margin-top:4px"><span class="mute">Todos os módulos, todas as unidades:</span><button type="button" data-tudo="editar">Ver e lançar</button><button type="button" data-tudo="ver">Só ver</button><button type="button" data-tudo="">Tirar tudo</button></div>
-        <table class="perm"><thead><tr><th>Módulo</th><th>Todas as unidades</th>${EMP.map(([k, n]) => `<th>${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead><tbody>${
-        MODULOS.map(([m, mn]) => { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>
-        <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button></div>`}
+      ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead><tbody>${
+        MODULOS.map(([m, mn]) => { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>
+        <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button><button type="button" class="link" data-und>${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "Ocultar unidades" : "Definir por unidade"}</button></div>`}
       <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}<span class="msg" data-msg></span></div>
     </details>`).join("") || '<p class="mute">Ninguém cadastrado.</p>';
   }
@@ -66,12 +65,11 @@ export async function telaAdmin(main) {
     else if (s.dataset.e) sincTodas(s.closest("tr"));
   });
   $("uLista").addEventListener("click", (ev) => {
-    const b = ev.target.closest("button[data-tudo]"); if (!b) return;
-    const box = b.closest("details");
-    for (const x of box.querySelectorAll("select[data-e]")) x.value = b.dataset.tudo;
-    for (const tr of box.querySelectorAll("table.perm tbody tr")) sincTodas(tr);
-    const msg = box.querySelector("[data-msg]"); msg.className = "msg"; msg.textContent = "Marcado. Clique em Salvar permissões para gravar.";
+    const b = ev.target.closest("button[data-und]"); if (!b) return;
+    const t = b.closest("details").querySelector("table.perm"); t.classList.toggle("simples");
+    b.textContent = t.classList.contains("simples") ? "Definir por unidade" : "Ocultar unidades";
   });
+
 
   $("uLista").addEventListener("click", async (ev) => {
     const act = ev.target.dataset.act; if (!act) return;
