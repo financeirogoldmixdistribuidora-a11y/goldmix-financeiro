@@ -62,16 +62,23 @@ function trocarSenha(obrigatoria) {
 
 function casca(atual) {
   const links = [];
-  if (podeVer("pagamentos")) links.push(["pagamentos", "Pagamentos do dia"]);
-  if (podeVer("fluxo")) links.push(["fluxo", "Fluxo de caixa"]);
-  if (ctx.perfil.admin) links.push(["admin", "Administração"]);
-  app.innerHTML = `<div class="topbar"><div class="wrap">
-      <div class="brand"><i>G</i>Goldmix Financeiro</div>
-      <nav>${links.map(([k, n]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${n}</a>`).join("")}</nav>
-      <div class="who"><span>${esc(ctx.perfil.nome)}</span><button id="bSenha">Trocar senha</button><button id="bSair">Sair</button></div>
-    </div></div><main id="main"></main>`;
+  if (podeVer("pagamentos")) links.push(["pagamentos", "Pagamentos do dia", "M3 6h18M3 12h18M3 18h12"]);
+  if (podeVer("fluxo")) links.push(["fluxo", "Fluxo de caixa", "M3 17l5-5 4 4 8-8M15 8h5v5"]);
+  if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
+  const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  app.innerHTML = `<div class="shell">
+    <aside class="side" id="side">
+      <div class="brand"><i>G</i><span>Goldmix<br>Financeiro</span></div>
+      <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
+      <div class="sideNav" id="sideNav">
+        <nav>${links.map(([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`).join("")}</nav>
+        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><button id="bSenha">Trocar senha</button><button id="bSair">Sair</button></div>
+      </div>
+    </aside>
+    <main id="main"></main></div>`;
   $("bSair").onclick = async () => { await sb.auth.signOut(); location.hash = ""; telaLogin(); };
   $("bSenha").onclick = () => trocarSenha(false);
+  $("bMenu").onclick = () => { const o = $("side").classList.toggle("open"); $("bMenu").setAttribute("aria-expanded", o); };
   return $("main");
 }
 

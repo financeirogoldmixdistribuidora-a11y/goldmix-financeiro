@@ -16,9 +16,28 @@ function calcLote(dstr) {
   return { ini: ymd(s), fim: ymd(e), key: ymd(s), m1: ymd(m1), m2: ymd(m2), label: `Lote de ${DIAS[s.getDay()]}, ${ymd(s).slice(8, 10)}/${ymd(s).slice(5, 7)} (${nomes})` };
 }
 
+const DIAC = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+function listaLotes() {
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const atual = calcLote(ymd(hoje)), out = [], d = new Date(atual.ini + "T12:00:00");
+  d.setDate(d.getDate() - 7);
+  while (out.length < 12) {
+    const w = d.getDay();
+    if (w === 1 || w === 3 || w === 5) {
+      const l = calcLote(ymd(d)), f = new Date(l.fim + "T12:00:00");
+      const ini = l.ini.slice(5, 7) === l.fim.slice(5, 7) ? l.ini.slice(8, 10) : dmy(l.ini).slice(0, 5);
+      const vence = `${ini} ${w === 5 ? "a" : "e"} ${dmy(l.fim).slice(0, 5)}`;
+      out.push({ ...l, txt: `${DIAC[w]} ${dmy(l.ini).slice(0, 5)} · vence ${vence}`, atual: l.key === atual.key });
+    }
+    d.setDate(d.getDate() + 1);
+  }
+  return { out, atual };
+}
+
 export async function telaPagamentos(main) {
   const EMPV = empresasVisiveis("pagamentos");
-  let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = calcLote(ymd(new Date()));
+  const LOTES = listaLotes();
+  let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = LOTES.atual, somaVenc = false;
   let RR = [], S = {}, SMETA = {}, CX = {}, LIM = {}, LMETA = {}, TRANS = [], APROV = {}, SYNC = null, NOMES = {}, sugList = [];
   const edit = (e) => podeEditar("pagamentos", e);
   const editAlgum = EMPV.some(([k]) => edit(k));
@@ -27,7 +46,7 @@ export async function telaPagamentos(main) {
 <header class="band hero" style="padding-bottom:16px"><div class="wrap">
   <div class="top"><div><h1>Pagamentos do dia</h1><div class="mute" id="loteTxt"></div></div>
     <div class="filters">
-      <label class="mute">Data do lote<br><input type="date" id="fData" value="${ymd(new Date())}"></label>
+      <label class="mute">Lote de pagamento<br><select id="fLote" class="loteSel">${LOTES.out.map((l) => `<option value="${l.key}" ${l.atual ? "selected" : ""}>${l.txt}${l.atual ? " (atual)" : ""}</option>`).join("")}</select></label>
       <label class="mute">Empresa<br><select id="fEmp"><option value="ALL">Todas</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
       <label class="mute"><br><button id="bAtual" title="Buscar de novo os dados">Atualizar</button></label>
     </div></div>
@@ -40,6 +59,14 @@ export async function telaPagamentos(main) {
   <div class="mute" id="baseTxt" style="margin-top:10px">Carregando dados…</div>
 </div></header>
 <div class="alert" id="alerta" style="display:none"></div>
+
+<section class="band" id="secVenc" style="padding-bottom:0"><div class="wrap card venc">
+  <div class="ahead"><div><h2>Vencidos ainda em aberto no Volpe</h2>
+    <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora dos totais do lote, a não ser que você marque a opção ao lado.</div></div>
+    <label class="chk2"><input type="checkbox" id="cVenc"> Somar ao lote</label></div>
+  <div class="scroll" style="margin-top:10px"><table id="tVenc"></table></div>
+  <details class="v"><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
+</div></section>
 
 <section class="band"><div class="wrap card">
   <h2>Cobertura do lote por empresa</h2>
@@ -132,7 +159,8 @@ export async function telaPagamentos(main) {
   const salTot = (e) => BCO.reduce((a, b) => a + sal(e, b), 0);
   const lim = (e) => +(LIM[e] || 0);
   const vis = (t) => EMPV.some((e) => e[0] === t.e);
-  const loteItens = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v <= lote.fim);
+  const vencidos = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v < lote.ini);
+  const loteItens = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v <= lote.fim && (somaVenc || t.v >= lote.ini));
   const cartoes = (per) => RR.filter((t) => vis(t) && CARD[t.d] && (per === "m0" ? t.v < lote.m1 : per === "m1" ? t.v >= lote.m1 && t.v < lote.m2 : t.v >= lote.m2));
   const sumBy = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? t.x : 0), 0);
   const nm = (id) => NOMES[id] || "";
@@ -145,7 +173,7 @@ export async function telaPagamentos(main) {
 
   /* ---------- render ---------- */
   function render() {
-    $("loteTxt").textContent = lote.label;
+    $("loteTxt").textContent = lote.label + (somaVenc ? " + vencidos em aberto" : "");
     $("baseTxt").textContent = RR.length ? `Base: ${RR.length} títulos em aberto do Volpe${SYNC ? ", atualizados em " + when(SYNC.em) : ""}.` : "Nenhum título carregado.";
     const E = emps(), L = loteItens(), C = cartoes("m0");
     const inE = (t) => E.some(([k]) => k === t.e);
@@ -170,9 +198,24 @@ export async function telaPagamentos(main) {
     $("tCov").innerHTML = `<thead><tr><th>Empresa</th><th>Saldo</th><th>A pagar lote</th><th>Cartões do mês</th><th>Sobra/falta lote</th><th>Limite</th><th>Após limite</th></tr></thead><tbody>` +
       rws.map((r) => `<tr><td>${esc(r.n)}</td>${td(r.s)}${td(r.p)}<td><button class="link" data-card="${r.k}">${fmt(r.c)}</button></td>${td(r.sf)}${td(r.l)}${td(r.apos)}</tr>`).join("") +
       `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p)}<td><button class="link" data-card="ALL">${fmt(T.c)}</button></td>${td(T.sf)}${td(T.l)}${td(T.apos)}</tr></tfoot>`;
-    renderAreas(); renderSug(); renderHist();
+    renderVenc(); renderAreas(); renderSug(); renderHist();
     if ($("ov").classList.contains("on")) renderCards();
   }
+
+  /* ---------- vencidos ---------- */
+  function renderVenc() {
+    const E = emps(), V = vencidos().filter((t) => E.some(([k]) => k === t.e));
+    $("secVenc").style.display = V.length ? "" : "none";
+    if (!V.length) return;
+    const grupos = [["Funcionários", V.filter((t) => t.s === PESSOAL)], ["Demais pagamentos", V.filter((t) => t.s !== PESSOAL)]].filter((g) => g[1].length);
+    $("tVenc").innerHTML = `<thead><tr><th></th>${E.map((e) => `<th>${short(e[0])}</th>`).join("")}<th>Total</th></tr></thead><tbody>` +
+      grupos.map(([g, it]) => `<tr><td>${g}</td>${E.map((e) => { const v = sumBy(it, e[0]); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(sumBy(it))}</b></td></tr>`).join("") +
+      `</tbody><tfoot><tr><td>Total vencido</td>${E.map((e) => `<td>${fmt(sumBy(V, e[0]))}</td>`).join("")}<td class="neg">${fmt(sumBy(V))}</td></tr></tfoot>`;
+    $("vSum").textContent = `Ver os ${V.length} títulos vencidos`;
+    $("tVencLista").innerHTML = `<thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
+      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
+  }
+  $("cVenc").onchange = (e) => { somaVenc = e.target.checked; render(); };
 
   /* ---------- transferências ---------- */
   function renderSug() {
@@ -322,7 +365,7 @@ export async function telaPagamentos(main) {
   $("cPer").addEventListener("click", (e) => { const p = e.target.dataset.p; if (!p) return; cPer = p; for (const b of $("cPer").children) b.setAttribute("aria-pressed", b.dataset.p === p); renderCards(); });
 
   /* ---------- filtros ---------- */
-  $("fData").onchange = async () => { if (!$("fData").value) return; lote = calcLote($("fData").value); await carregarLote(); if (main.isConnected) render(); };
+  $("fLote").onchange = async (e) => { lote = LOTES.out.find((l) => l.key === e.target.value) || LOTES.atual; await carregarLote(); if (main.isConnected) render(); };
   $("fEmp").onchange = (e) => { fEmp = e.target.value; render(); };
   $("bAtual").onclick = tudo;
 

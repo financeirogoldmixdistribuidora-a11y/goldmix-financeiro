@@ -28,17 +28,23 @@ button.link{border:0;background:none;color:inherit;text-decoration:underline dot
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){table{font-size:13px}}
 
-/* topo e navegação */
-.topbar{background:var(--navy);color:#fff}
-.topbar .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:10px max(4vw,16px)}
-.brand{font:600 18px "Space Grotesk";display:flex;gap:10px;align-items:center}
-.brand i{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:7px;background:#fff;color:var(--hot);font-style:normal;font-weight:700}
-nav{display:flex;flex-wrap:wrap;gap:4px}
-nav a{color:#c9cbef;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:500;font-size:15px}
-nav a[aria-current=page]{background:rgba(255,255,255,.14);color:#fff}
-nav a.off{opacity:.55}
-.who{display:flex;gap:10px;align-items:center;font-size:14px;color:#c9cbef}
-.who button{min-height:36px;padding:4px 12px;background:transparent;color:#fff;border-color:#4b4fa8}
+/* menu lateral */
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+.side{background:var(--navy);color:#fff;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:20px 14px;gap:18px}
+.brand{font:600 17px/1.15 "Space Grotesk";display:flex;gap:10px;align-items:center;padding:0 6px}
+.brand i{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#fff;color:var(--hot);font-style:normal;font-weight:700;flex:none}
+.sideNav{display:flex;flex-direction:column;gap:18px;flex:1}
+.side nav{display:flex;flex-direction:column;gap:4px}
+.side nav a{display:flex;gap:10px;align-items:center;color:#c9cbef;text-decoration:none;padding:10px 12px;border-radius:9px;font-weight:500;font-size:15px}
+.side nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+.side nav a[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
+.side nav a[aria-current=page] svg{color:var(--hot)}
+.who{margin-top:auto;display:grid;gap:8px;font-size:14px;color:#c9cbef;border-top:1px solid #23237a;padding-top:14px}
+.who .nm{color:#fff;font-weight:600;padding:0 4px}
+.who button{min-height:38px;padding:6px 12px;background:transparent;color:#fff;border-color:#4b4fa8;text-align:left}
+.menuBtn{display:none;background:transparent;color:#fff;border-color:#4b4fa8;min-height:38px}
+@media(max-width:860px){.shell{grid-template-columns:minmax(0,1fr)}.side{position:sticky;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 14px;z-index:5}
+ .menuBtn{display:inline-block}.sideNav{display:none;flex-basis:100%}.side.open .sideNav{display:flex}}
 
 /* login */
 .login{max-width:420px;margin:8vh auto;padding:0 16px}
@@ -46,7 +52,7 @@ nav a.off{opacity:.55}
 .login label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
 
 /* cabeçalho da página de pagamentos */
-header.hero{background:var(--navy);color:#fff;border-top:1px solid #1c1c7a}header.hero .mute{color:#c9cbef}header.hero .card{color:var(--ink)}header.hero .card .mute{color:var(--mute)}
+header.hero{background:var(--navy);color:#fff;border-left:1px solid #1c1c7a}header.hero .mute{color:#c9cbef}header.hero .card{color:var(--ink)}header.hero .card .mute{color:var(--mute)}
 .top{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
 .filters{display:flex;flex-wrap:wrap;gap:12px}
 .alert{background:var(--hot);color:#fff;font-weight:600;padding:12px max(4vw,16px);font-size:15px}
@@ -105,3 +111,10 @@ details.v{border-bottom:1px solid var(--line)}details.v summary{cursor:pointer;p
 @media(max-width:900px){.ufrm{grid-template-columns:minmax(0,1fr)}}
 .ulist details{border-top:1px solid var(--line);padding:10px 0}
 .ulist summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+/* lote e vencidos */
+.loteSel{min-width:290px}
+.venc{border-left:4px solid var(--hot)}
+.venc .ahead{align-items:flex-start}
+.chk2{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);cursor:pointer}
+.chk2 input{min-height:0;width:18px;height:18px}
