@@ -208,3 +208,8 @@ tr.qtot td{border-top:2px solid var(--line)}tr.qres td{background:var(--soft)}
   table{font-size:11px}th,td{padding:4px 6px}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* logo */
+.brand img.logo{height:44px;width:auto;display:block}
+.brand span{font:500 15px/1.1 Inter,sans-serif;color:#c9cbef;border-left:1px solid #4b4fa8;padding-left:10px}
+.blogin{justify-content:center;color:var(--navy)}.blogin img.logo{height:64px}.blogin span{color:var(--navy);font-size:20px;border-left-color:var(--line)}
+@media(max-width:860px){.brand img.logo{height:34px}}

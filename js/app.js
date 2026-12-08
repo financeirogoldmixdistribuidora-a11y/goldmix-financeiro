@@ -21,7 +21,7 @@ const app = $("app");
 
 function telaLogin(msg = "") {
   app.innerHTML = `<div class="login">
-    <div style="text-align:center;margin-bottom:18px"><div class="brand" style="justify-content:center;color:var(--navy);font-size:24px"><i style="background:var(--navy)">G</i>Goldmix Financeiro</div></div>
+    <div style="text-align:center;margin-bottom:18px"><div class="brand blogin"><img src="img/logo-azul.png" alt="Goldmix" class="logo"><span>Financeiro</span></div></div>
     <form class="card" id="fLogin">
       <h2>Entrar</h2>
       <label>E-mail<input type="email" id="lEmail" autocomplete="username" required></label>
@@ -77,7 +77,7 @@ function casca(atual) {
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side">
-      <div class="brand"><i>G</i><span>Goldmix<br>Financeiro</span></div>
+      <div class="brand"><img src="img/logo-branco.png" alt="Goldmix" class="logo"><span>Financeiro</span></div>
       <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
       <div class="sideNav" id="sideNav">
         <nav>${links.map(([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`).join("")}</nav>
