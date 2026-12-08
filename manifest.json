@@ -1,0 +1,9 @@
+{
+  "name": "Goldmix Financeiro",
+  "short_name": "Financeiro",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#eeeff2",
+  "theme_color": "#000064",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}
