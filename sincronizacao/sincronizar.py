@@ -49,7 +49,17 @@ def caixas():
     api('POST', 'caixas_internos?on_conflict=empresa', rows, 'resolution=merge-duplicates')
     log('caixas_internos', len(rows), True); return len(rows)
 
+def registrar_local(txt):
+    # guarda um histórico simples em sincronizacao.log (mantém as últimas ~2000 linhas)
+    arq = os.path.join(PASTA, 'sincronizacao.log')
+    linhas = open(arq, encoding='utf-8').read().splitlines()[-2000:] if os.path.exists(arq) else []
+    linhas.append(datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S') + '  ' + txt)
+    open(arq, 'w', encoding='utf-8').write('\n'.join(linhas) + '\n')
+
 if __name__ == '__main__':
     for nome, f in [('titulos_pagar', titulos), ('caixas_internos', caixas)]:
-        try: print(nome, f(), 'linhas')
-        except Exception as ex: print(nome, 'ERRO', ex); log(nome, 0, False, str(ex))
+        try: r = f(); print(nome, r, 'linhas'); registrar_local(f'{nome}: {r} linhas')
+        except Exception as ex:
+            print(nome, 'ERRO', ex); registrar_local(f'{nome}: ERRO {ex}')
+            try: log(nome, 0, False, str(ex))
+            except Exception: pass
