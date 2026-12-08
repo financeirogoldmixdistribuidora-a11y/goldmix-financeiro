@@ -22,6 +22,7 @@ echo ">> Baixando o script e as consultas do repositório"
 curl -fsSL "$BASE/sincronizar.py" -o "$DIR/sincronizar.py"
 curl -fsSL "$BASE/consultas/pagamentos_em_aberto.sql" -o "$DIR/consultas/pagamentos_em_aberto.sql"
 curl -fsSL "$BASE/consultas/saldo_caixas_internos.sql" -o "$DIR/consultas/saldo_caixas_internos.sql"
+curl -fsSL "$BASE/consultas/vendas_diarias.sql" -o "$DIR/consultas/vendas_diarias.sql"
 
 echo ">> Ambiente Python"
 [ -d "$DIR/venv" ] || python3 -m venv "$DIR/venv"

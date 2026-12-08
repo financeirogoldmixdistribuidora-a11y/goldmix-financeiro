@@ -3,6 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js";
 import { $, esc } from "./util.js";
 import { telaPagamentos } from "./pagamentos.js";
 import { telaAdmin } from "./admin.js";
+import { telaFluxo } from "./fluxo.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 export const ctx = { user: null, perfil: null, perms: [] };
@@ -92,7 +93,7 @@ function rota() {
   const main = casca(r);
   if (r === "pagamentos") telaPagamentos(main);
   else if (r === "admin") telaAdmin(main);
-  else main.innerHTML = `<div class="band"><div class="wrap card"><h2>Fluxo de caixa</h2><p class="mute">Em construção.</p></div></div>`;
+  else telaFluxo(main);
 }
 
 async function iniciar() {

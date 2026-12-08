@@ -34,7 +34,8 @@ def titulos():
     rows = [{'volpe_id': r['id'], 'vencimento': r['venc'], 'empresa': EMP[str(r['emp']).strip()],
              'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'tipo_doc': cl(r['doc']),
              'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
-             'valor': float(r['valor']), 'moeda': cl(r['moeda']), 'observacao': cl(r['obs'])}
+             'valor': round(float(r['valor']), 2), 'moeda': cl(r['moeda']), 'valor_moeda': round(float(r['valor_moeda'] or 0), 2),
+             'observacao': cl(r['obs'])}
             for r in volpe(sql) if str(r['emp']).strip() in EMP]
     api('DELETE', 'titulos_pagar?id=gt.0')
     for i in range(0, len(rows), 500): api('POST', 'titulos_pagar', rows[i:i+500])
@@ -49,6 +50,14 @@ def caixas():
     api('POST', 'caixas_internos?on_conflict=empresa', rows, 'resolution=merge-duplicates')
     log('caixas_internos', len(rows), True); return len(rows)
 
+def vendas():
+    sql = open(os.path.join(PASTA, 'consultas', 'vendas_diarias.sql'), encoding='utf-8').read()
+    agora = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    rows = [{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'valor': round(float(r['v'] or 0), 2), 'sincronizado_em': agora}
+            for r in volpe(sql) if str(r['e']).strip() in EMP]
+    for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
+    log('vendas_diarias', len(rows), True); return len(rows)
+
 def registrar_local(txt):
     # guarda um histórico simples em sincronizacao.log (mantém as últimas ~2000 linhas)
     arq = os.path.join(PASTA, 'sincronizacao.log')
@@ -57,7 +66,7 @@ def registrar_local(txt):
     open(arq, 'w', encoding='utf-8').write('\n'.join(linhas) + '\n')
 
 if __name__ == '__main__':
-    for nome, f in [('titulos_pagar', titulos), ('caixas_internos', caixas)]:
+    for nome, f in [('titulos_pagar', titulos), ('caixas_internos', caixas), ('vendas_diarias', vendas)]:
         try: r = f(); print(nome, r, 'linhas'); registrar_local(f'{nome}: {r} linhas')
         except Exception as ex:
             print(nome, 'ERRO', ex); registrar_local(f'{nome}: ERRO {ex}')

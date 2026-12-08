@@ -120,3 +120,16 @@ details.v{border-bottom:1px solid var(--line)}details.v summary{cursor:pointer;p
 .chk2 input{min-height:0;width:18px;height:18px}
 .tag.warn{background:#fdf0dc;color:var(--warn)}
 table.saldos td input{width:100%;min-width:110px}
+
+/* fluxo de caixa */
+.kpis5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kpis5 .kpi .num{font-size:clamp(20px,2vw,27px)}
+.kpis5 .kpi{padding:16px}
+@media(max-width:1100px){.kpis5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.kpis5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.simgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:14px}
+.simgrid label{display:grid;gap:4px;font-size:14px;color:var(--ink)}
+.simgrid .mute{font-size:12px}
+@media(max-width:800px){.simgrid{grid-template-columns:minmax(0,1fr)}}
+.detgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding:8px 0}
+tr.wk:hover td{background:var(--soft)}
