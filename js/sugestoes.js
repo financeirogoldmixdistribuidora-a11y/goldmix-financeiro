@@ -13,8 +13,8 @@ export async function telaSugestoes(main) {
   <p class="mute">Ideias de melhoria, correções ou novas análises para o sistema. ${admin ? "Você vê as sugestões de todos e pode responder." : "Você acompanha aqui o andamento e as respostas das suas sugestões."}</p>
   <form class="card" id="fSug" style="display:grid;gap:10px;margin-top:14px">
     <h2>Nova sugestão</h2>
-    <label class="mute">Sobre qual parte<br><select id="gPag">${PAGINAS.map((p) => `<option>${p}</option>`).join("")}</select></label>
-    <label class="mute">O que você sugere<textarea id="gTxt" rows="4" required minlength="3" placeholder="ex.: no Fluxo de caixa, mostrar também os recebimentos de boletos"></textarea></label>
+    <label class="campo">Sobre qual parte<select id="gPag" style="max-width:320px">${PAGINAS.map((p) => `<option>${p}</option>`).join("")}</select></label>
+    <label class="campo">O que você sugere<textarea id="gTxt" rows="5" required minlength="3" placeholder="ex.: no Fluxo de caixa, mostrar também os recebimentos de boletos"></textarea></label>
     <div class="bar" style="margin:0"><button class="pri">Enviar sugestão</button><span class="msg" id="gMsg"></span></div>
   </form>
   <div class="card" style="margin-top:16px"><div class="ahead"><h2>${admin ? "Todas as sugestões" : "Minhas sugestões"}</h2>${admin ? `<select id="gFil" aria-label="Filtrar status"><option value="">Todos os status</option>${ST.map((s) => `<option>${s}</option>`).join("")}</select>` : ""}</div><div id="gLista" class="mute">Carregando…</div></div>

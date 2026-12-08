@@ -164,3 +164,5 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 /* sugestões */
 .sug2{border-top:1px solid var(--line);padding:12px 0}
 .sug2 .resp{margin-top:6px;background:#e3f4ea;padding:8px 10px;border-radius:8px;font-size:14px}
+label.campo{display:grid;gap:6px;font-size:14px;color:var(--mute)}
+label.campo textarea,label.campo select{width:100%}
