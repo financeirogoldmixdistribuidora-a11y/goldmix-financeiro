@@ -4,6 +4,7 @@ import { $, esc } from "./util.js";
 import { telaPagamentos } from "./pagamentos.js";
 import { telaAdmin } from "./admin.js";
 import { telaFluxo } from "./fluxo.js";
+import { telaContas } from "./contas.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 export const ctx = { user: null, perfil: null, perms: [] };
@@ -64,6 +65,7 @@ function trocarSenha(obrigatoria) {
 function casca(atual) {
   const links = [];
   if (podeVer("pagamentos")) links.push(["pagamentos", "Pagamentos do dia", "M3 6h18M3 12h18M3 18h12"]);
+  if (podeVer("contas")) links.push(["contas", "Contas a pagar", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"]);
   if (podeVer("fluxo")) links.push(["fluxo", "Fluxo de caixa", "M3 17l5-5 4 4 8-8M15 8h5v5"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -87,12 +89,13 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { pagamentos: podeVer("pagamentos"), fluxo: podeVer("fluxo"), admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["pagamentos", "fluxo", "admin"].find((k) => ok[k]) || "";
+  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   if (r === "pagamentos") telaPagamentos(main);
   else if (r === "admin") telaAdmin(main);
+  else if (r === "contas") telaContas(main);
   else telaFluxo(main);
 }
 
