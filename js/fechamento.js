@@ -40,6 +40,12 @@ function categoria(t) {
   if (pai === 216) return "Fornecedores / mercadorias";
   return t.s ? titulo(t.s) : "Outros";
 }
+// Categoria por NATUREZA da despesa (tabela por categoria): cartão é forma de pagamento, então a compra no cartão
+// vai para a categoria do segmento dela; parcelamento de impostos fica junto de Impostos.
+function categoriaDesp(t) {
+  const c = categoria({ ...t, d: "" });
+  return c === "Parcelamento de impostos" ? "Impostos" : c;
+}
 const DIVIDA = new Set(["Capital de giro", "Financiamentos", "FINIMP / Câmbio", "Parcelamento de impostos"]);
 // Linhas do quadro (igual à tabela "Linhas Compromissos" do Alfa); metas do Rodrigo em % das vendas: [ideal, máximo]
 const LINHAS = [
@@ -105,19 +111,19 @@ export async function telaFechamento(main) {
     <div class="mute" style="margin-top:8px;font-size:12px">Cores do % pelas metas: <span class="tag ok">dentro da meta</span><span class="tag warn">entre ideal e máximo</span><span class="tag hot">acima do máximo</span> · Variação: verde = melhorou, laranja = piorou.</div></div>
 </div></section>
 
+<section class="band" style="padding-top:0" id="fEmpSec"><div class="wrap card">
+  <h2>Por empresa</h2>
+  <div class="scroll" style="margin-top:10px"><table id="fPorEmp"></table></div>
+</div></section>
+
 <section class="band brk" style="padding-top:0"><div class="wrap card">
   <div class="ahead"><h2 id="fGt">Mês a mês</h2><div class="leg" style="margin:0"><span><i style="background:#000064"></i>Vendas</span><span><i style="background:#a3a5d6"></i>Compromissos pagos</span><span><i style="background:#1a7f4b;height:3px"></i>Resultado</span></div></div>
   <div id="fChart" style="margin-top:12px"></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap card">
-  <h2>Compromissos por categoria</h2><div class="mute noprint">Clique numa categoria para ver as principais referências.</div>
+  <h2>Compromissos por categoria</h2><div class="mute">Pela natureza da despesa: compras no cartão entram na categoria do segmento delas. % compromissos = quanto a categoria representa do total pago. <span class="noprint">Clique numa categoria para ver as principais referências.</span></div>
   <div class="scroll" style="margin-top:10px"><table id="fCat"></table></div>
-</div></section>
-
-<section class="band" style="padding-top:0" id="fEmpSec"><div class="wrap card">
-  <h2>Por empresa</h2>
-  <div class="scroll" style="margin-top:10px"><table id="fPorEmp"></table></div>
 </div></section>`;
 
   /* ---------- carga ---------- */
@@ -140,7 +146,7 @@ export async function telaFechamento(main) {
     for (const r of p) {
       if (ehIntercompany(r.referencia)) continue;
       const t = { p: r.pagamento, v: r.vencimento, e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", x: +(r.valor_pago || 0) };
-      t.cat = categoria(t); t.pai = /^\d{6}$/.test(t.sc) ? +t.sc.slice(0, 3) : PAI[t.s.toUpperCase()] || 0;
+      t.cat = categoria(t); t.catD = categoriaDesp(t); t.pai = /^\d{6}$/.test(t.sc) ? +t.sc.slice(0, 3) : PAI[t.s.toUpperCase()] || 0;
       t.esp = DIVIDA.has(t.cat) || t.cat === "Cartões de crédito" || t.cat === "Despesas com pessoal"; // já têm linha própria
       t.g = refAgrupada(t.r);
       if (!minPag || t.p < minPag) minPag = t.p; if (t.v < "2026-01-01") temVenc2025 = true;
@@ -172,7 +178,7 @@ export async function telaFechamento(main) {
     for (const L of LINHAS) if (L.f) lin[L.k] = 0;
     for (const t of T) { tot += t.x; for (const L of LINHAS) if (L.f && L.f(t)) lin[L.k] += t.x; }
     lin.vendas = vend; lin.tot = tot; lin.res = vend - tot;
-    const cat = {}; for (const t of T) cat[t.cat] = (cat[t.cat] || 0) + t.x;
+    const cat = {}; for (const t of T) cat[t.catD] = (cat[t.catD] || 0) + t.x;
     const porEmpC = {}, porMesC = {}; for (const t of T) { porEmpC[t.e] = (porEmpC[t.e] || 0) + t.x; porMesC[t.p.slice(0, 7)] = (porMesC[t.p.slice(0, 7)] || 0) + t.x; }
     return { vend, tot, lin, cat, T, porEmpV, porEmpC, porMesV, porMesC };
   }
@@ -282,8 +288,8 @@ export async function telaFechamento(main) {
       h += `<tr class="wk" data-c="${esc(o.c)}" style="cursor:pointer"><td><button class="link">${esc(o.c)}</button></td><td><b>${fmt(o.a)}</b></td><td>${pct(o.a / A.vend)}</td><td>${pct(o.a / A.tot)}</td><td class="mute">${okP ? fmt(o.b) : "–"}</td><td class="${okP ? (d > 0 ? "neg" : d < 0 ? "pos" : "") : ""}">${okP ? (d > 0 ? "+" : "") + fmt(d) : ""}</td><td>${okP ? (isFinite(v) ? vpct(v) : o.a ? "novo" : "") : ""}</td></tr>`;
       if (aberto === o.c) {
         const g = {}, gb = {};
-        for (const t of A.T) if (t.cat === o.c) g[t.g] = (g[t.g] || 0) + t.x;
-        if (okP) for (const t of B.T) if (t.cat === o.c) gb[t.g] = (gb[t.g] || 0) + t.x;
+        for (const t of A.T) if (t.catD === o.c) g[t.g] = (g[t.g] || 0) + t.x;
+        if (okP) for (const t of B.T) if (t.catD === o.c) gb[t.g] = (gb[t.g] || 0) + t.x;
         const top = Object.entries(g).sort((a, b) => b[1] - a[1]), mostra = top.slice(0, 15), resto = top.slice(15).reduce((s, x) => s + x[1], 0);
         h += `<tr><td colspan="7" style="background:var(--soft);white-space:normal" class="l"><table class="tit"><thead><tr><th class="l">Referência</th><th>${esc(P.curto)}</th><th>${esc(C.curto)}</th></tr></thead><tbody>${
           mostra.map(([k, x]) => `<tr><td class="wrapcell">${esc(k)}</td><td>${fmt(x)}</td><td class="mute">${okP ? fmt(gb[k] || 0) : "–"}</td></tr>`).join("")}${resto ? `<tr><td class="mute">Outras ${top.length - 15} referências</td><td>${fmt(resto)}</td><td></td></tr>` : ""}</tbody></table></td></tr>`;
