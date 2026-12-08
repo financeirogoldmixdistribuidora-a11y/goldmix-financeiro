@@ -166,3 +166,11 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .sug2 .resp{margin-top:6px;background:#e3f4ea;padding:8px 10px;border-radius:8px;font-size:14px}
 label.campo{display:grid;gap:6px;font-size:14px;color:var(--mute)}
 label.campo textarea,label.campo select{width:100%}
+/* avisos e estimativa */
+.aviso{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-top:12px;background:#ffd166;color:#3d2a00;border-radius:12px;padding:12px 16px;border-left:6px solid #e0a800}
+.aviso b{font-size:16px}.aviso .avmeta{font-size:12px;color:#6b4e00;margin-top:2px}
+.aviso button.link{color:#3d2a00;flex:none}
+.tag.avtag{background:#ffd166;color:#3d2a00}
+.tag.esttag{background:#eceefa;color:#4b4fa8}
+td.estc{color:#4b4fa8;font-style:italic}
+.leg i.hach{background:repeating-linear-gradient(45deg,#a3a5d6 0 3px,#eceefa 3px 6px)}
