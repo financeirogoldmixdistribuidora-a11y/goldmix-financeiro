@@ -110,11 +110,11 @@ export async function telaContas(main) {
 
     const q = busca.trim().toUpperCase();
     const F = (q ? L.filter((t) => (t.f + " " + t.r + " " + t.s).toUpperCase().includes(q)) : L).slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x);
-    // cartões: um item por fatura (cartão + vencimento + empresa + situação), com os lançamentos recolhidos
+    // cartões: um item por fatura (cartão + vencimento + situação; empresas juntas), com os lançamentos recolhidos
     const itens = [], faturas = {};
     for (const t of F) {
       if (!CARD[t.d]) { itens.push({ t }); continue; }
-      const k = [t.d, t.v, t.e, t.st].join("|");
+      const k = [t.d, t.v, t.st].join("|"); // fatura = cartão + vencimento (todas as empresas juntas)
       if (!faturas[k]) { faturas[k] = { k, d: t.d, v: t.v, e: t.e, st: t.st, p: t.p, x: 0, L: [] }; itens.push({ c: faturas[k] }); }
       faturas[k].x += t.x; faturas[k].L.push(t); if (t.p && (!faturas[k].p || t.p > faturas[k].p)) faturas[k].p = t.p;
     }
@@ -125,7 +125,7 @@ export async function telaContas(main) {
       itens.slice(0, limite).map((it) => {
         if (it.t) return linhaT(it.t);
         const c = it.c, ab = abertosCard.has(c.k);
-        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${short(c.e)}</td><td class="l" colspan="3"><button class="link">${ab ? "▾" : "▸"} Cartão ${esc(CARD[c.d].replace(/^CARTAO\s*/, ""))}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
+        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${(() => { const es = [...new Set(c.L.map((t) => t.e))]; return es.length > 1 ? es.map(short).join(" + ") : short(es[0]); })()}</td><td class="l" colspan="3"><button class="link">${ab ? "▾" : "▸"} Cartão ${esc(CARD[c.d].replace(/^CARTAO\s*/, ""))}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
           (ab ? c.L.slice().sort((x, y) => y.x - x.x).map((t) => linhaT(t, true)).join("") : "");
       }).join("") +
       `</tbody><tfoot><tr><td colspan="7">${F.length} lançamentos${q ? " encontrados" : ""}${Object.keys(faturas).length ? ` · ${Object.keys(faturas).length} faturas de cartão agrupadas` : ""}</td><td>${fmt(soma(F))}</td></tr></tfoot>`;

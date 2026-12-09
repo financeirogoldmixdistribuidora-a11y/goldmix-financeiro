@@ -100,7 +100,8 @@ export async function telaPagamentos(main) {
 
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="cTit"><div class="pane">
   <div class="top"><h2 id="cTit" style="font-size:28px">Detalhamento de cartões</h2><button id="cClose">Fechar</button></div>
-  <div class="bar"><div class="seg3" id="cPer"><button data-p="m0" aria-pressed="true">Este mês</button><button data-p="m1" aria-pressed="false">Mês seguinte</button><button data-p="mx" aria-pressed="false">Demais meses</button></div><span class="mute" id="cTot"></span></div>
+  <div class="bar"><div class="seg3" id="cPer"><button data-p="m0" aria-pressed="true">Este mês</button><button data-p="m1" aria-pressed="false">Mês seguinte</button><button data-p="mx" aria-pressed="false">Demais meses</button></div><label class="mute">Empresa <select id="cEmpSel"></select></label><span class="mute" id="cTot"></span></div>
+  <div class="card" style="margin-top:16px"><h3 style="margin:0 0 6px">Faturas por cartão</h3><div class="mute" style="font-size:13px">Total de cada fatura (cartão + vencimento), somando as empresas marcadas — é o valor que vem na fatura do banco.</div><div class="scroll"><table id="cFat"></table></div></div>
   <div class="card" style="margin-top:16px"><h3 style="margin:0 0 6px">Por vencimento e unidade</h3><div class="scroll"><table id="cVenc"></table></div></div>
   <div class="card" style="margin-top:16px"><h3 style="margin:0 0 6px">Por segmento e cartão</h3><div class="scroll"><table id="cSeg"></table></div></div>
 </div></div>`;
@@ -327,9 +328,15 @@ export async function telaPagamentos(main) {
   /* ---------- cartões ---------- */
   function renderCards() {
     const E = cEmp === "ALL" ? emps() : EMPV.filter((e) => e[0] === cEmp), C = cartoes(cPer).filter((t) => E.some((e) => e[0] === t.e));
-    $("cTot").textContent = `${cEmp === "ALL" ? "Todas as empresas" : empName(cEmp)} · total ${brl(sumBy(C))}`;
-    if (!C.length) { $("cVenc").innerHTML = $("cSeg").innerHTML = `<tbody><tr><td class="mute">Nenhuma fatura neste período.</td></tr></tbody>`; return; }
+    $("cEmpSel").innerHTML = `<option value="ALL">Todas</option>` + emps().map((e) => `<option value="${e[0]}" ${e[0] === cEmp ? "selected" : ""}>${e[1]}</option>`).join("");
+    $("cTot").textContent = `total ${brl(sumBy(C))}`;
+    if (!C.length) { $("cFat").innerHTML = $("cVenc").innerHTML = $("cSeg").innerHTML = `<tbody><tr><td class="mute">Nenhuma fatura neste período.</td></tr></tbody>`; return; }
     const datas = [...new Set(C.map((t) => t.v))].sort();
+    const fat = {}; for (const t of C) { const k = t.d + "|" + t.v; (fat[k] = fat[k] || { d: t.d, v: t.v, x: 0, n: 0, e: {} }); fat[k].x += t.x; fat[k].n++; fat[k].e[t.e] = (fat[k].e[t.e] || 0) + t.x; }
+    const FA = Object.values(fat).sort((a, b) => a.v.localeCompare(b.v) || a.d.localeCompare(b.d));
+    $("cFat").innerHTML = `<thead><tr><th class="l">Cartão</th><th>Vencimento</th>${E.map((e) => `<th>${e[0]}</th>`).join("")}<th>Lançamentos</th><th>Total da fatura</th></tr></thead><tbody>` +
+      FA.map((f) => `<tr><td class="l">${esc(CARD[f.d])} <span class="mute">(${f.d})</span></td><td>${dmy(f.v)}</td>${E.map((e) => `<td>${f.e[e[0]] ? fmt(f.e[e[0]]) : ""}</td>`).join("")}<td>${f.n}</td><td><b>${fmt(f.x)}</b></td></tr>`).join("") +
+      `</tbody><tfoot><tr><td colspan="${2 + E.length}">Total</td><td>${FA.reduce((a, f) => a + f.n, 0)}</td><td>${fmt(sumBy(C))}</td></tr></tfoot>`;
     $("cVenc").innerHTML = `<thead><tr><th>Vencimento</th>${E.map((e) => `<th>${e[0]}</th>`).join("")}<th>Total</th></tr></thead><tbody>` +
       datas.map((d) => { const di = C.filter((t) => t.v === d); return `<tr><td>${dmy(d)}</td>${E.map((e) => { const v = sumBy(di, e[0]); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(sumBy(di))}</b></td></tr>`; }).join("") +
       `</tbody><tfoot><tr><td>Total</td>${E.map((e) => `<td>${fmt(sumBy(C, e[0]))}</td>`).join("")}<td>${fmt(sumBy(C))}</td></tr></tfoot>`;
@@ -340,6 +347,7 @@ export async function telaPagamentos(main) {
       `</tbody><tfoot><tr><td>Total</td>${ds.map((k) => `<td>${fmt(cell(C.filter((t) => t.d === k)))}</td>`).join("")}<td>${fmt(cell(C))}</td></tr></tfoot>`;
   }
   $("tCov").addEventListener("click", (e) => { const k = e.target.dataset.card; if (!k) return; cEmp = k; $("ov").classList.add("on"); renderCards(); $("cClose").focus(); });
+  $("cEmpSel").onchange = (e) => { cEmp = e.target.value; renderCards(); };
   $("cClose").onclick = () => $("ov").classList.remove("on");
   $("ov").addEventListener("click", (e) => { if (e.target.id === "ov") $("ov").classList.remove("on"); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("ov")?.classList.remove("on"); });
