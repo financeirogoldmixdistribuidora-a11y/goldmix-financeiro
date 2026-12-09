@@ -37,7 +37,7 @@ function listaLotes() {
 export async function telaPagamentos(main) {
   const EMPV = empresasVisiveis("pagamentos");
   const LOTES = listaLotes();
-  let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = LOTES.atual, somaVenc = false;
+  let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = LOTES.atual, MARC = new Set();
   let ALTER = null, ULT = null, editando = false;
   let RR = [], S = {}, SMETA = {}, CX = {}, LIM = {}, LMETA = {}, TRANS = [], APROV = {}, SYNC = null, NOMES = {}, sugList = [];
   const edit = (e) => podeEditar("pagamentos", e);
@@ -92,10 +92,11 @@ export async function telaPagamentos(main) {
 
 <section class="band" id="secVenc" style="padding-top:0"><div class="wrap card venc">
   <div class="ahead"><div><h2>Vencidos ainda em aberto no Volpe</h2>
-    <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora dos totais do lote, a não ser que você marque a opção ao lado.</div></div>
-    <label class="chk2"><input type="checkbox" id="cSomaVenc"> Somar ao lote</label></div>
+    <div class="mute">Títulos com vencimento antes deste lote que continuam sem baixa no Volpe: ou já foram pagos e falta baixar, ou ainda precisam ser pagos. Ficam fora do lote; marque na lista os que vão ser pagos agora e eles passam a somar no lote (a escolha vale para toda a equipe).</div></div>
+    <div class="mute" id="vMarc"></div></div>
+  <div class="aviso" id="vDeb" style="display:none;margin-top:10px"></div>
   <div class="scroll" style="margin-top:10px"><table id="tVenc"></table></div>
-  <details class="v"><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
+  <details class="v" open><summary class="mute" id="vSum">Ver os títulos</summary><div class="scroll"><table class="tit" id="tVencLista"></table></div></details>
 </div></section>
 
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="cTit"><div class="pane">
@@ -112,12 +113,12 @@ export async function telaPagamentos(main) {
   async function carregarTitulos() {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("titulos_pagar").select("vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,observacao").order("vencimento").order("id").range(i, i + 999);
+      const { data, error } = await sb.from("titulos_pagar").select("volpe_id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,observacao").order("vencimento").order("id").range(i, i + 999);
       if (error) throw error;
       out.push(...data);
       if (data.length < 1000) break;
     }
-    RR = out.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
+    RR = out.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ id: t.volpe_id, v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
   }
   async function carregarSaldos() {
     const [s, c, l, y, n] = await Promise.all([
@@ -137,6 +138,8 @@ export async function telaPagamentos(main) {
       sb.from("aprovacoes").select("*").eq("lote", lote.key),
     ]);
     TRANS = t.data || []; APROV = {};
+    const { data: lv } = await sb.from("lote_vencidos").select("volpe_id").eq("lote", lote.key);
+    MARC = new Set((lv || []).map((r) => r.volpe_id));
     for (const r of a.data || []) APROV[r.area] = r;
   }
   async function status() {
@@ -159,8 +162,10 @@ export async function telaPagamentos(main) {
   const lim = (e) => +(LIM[e] || 0);
   const vis = (t) => EMPV.some((e) => e[0] === t.e);
   const vencidos = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v < lote.ini);
-  const loteItens = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v <= lote.fim && (somaVenc || t.v >= lote.ini));
-  const cartoes = (per) => RR.filter((t) => vis(t) && CARD[t.d] && (per === "m0" ? t.v < lote.m1 : per === "m1" ? t.v >= lote.m1 && t.v < lote.m2 : t.v >= lote.m2));
+  const loteItens = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v <= lote.fim && (t.v >= lote.ini || MARC.has(t.id)));
+  // cartões do Bradesco (todos menos o Inter) têm débito automático: vencidos antes do lote já saíram da conta, mesmo sem baixa no Volpe
+  const debitado = (t) => CARD[t.d] && t.d !== "CI" && t.v < lote.ini;
+  const cartoes = (per) => RR.filter((t) => vis(t) && CARD[t.d] && !debitado(t) && (per === "m0" ? t.v < lote.m1 : per === "m1" ? t.v >= lote.m1 && t.v < lote.m2 : t.v >= lote.m2));
   const sumBy = (arr, e) => arr.reduce((a, t) => a + (!e || t.e === e ? t.x : 0), 0);
   const nm = (id) => NOMES[id] || "";
 
@@ -172,7 +177,7 @@ export async function telaPagamentos(main) {
 
   /* ---------- render ---------- */
   function render() {
-    $("loteTxt").textContent = lote.label + (somaVenc ? " + vencidos em aberto" : "");
+    $("loteTxt").textContent = lote.label + (MARC.size ? " + vencidos escolhidos" : "");
     $("baseTxt").textContent = RR.length ? `Base: ${RR.length} títulos em aberto do Volpe · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha` : "Nenhum título carregado.";
     const E = emps(), L = loteItens(), C = cartoes("m0");
     const inE = (t) => E.some(([k]) => k === t.e);
@@ -200,17 +205,37 @@ export async function telaPagamentos(main) {
   /* ---------- vencidos ---------- */
   function renderVenc() {
     const E = emps(), V = vencidos().filter((t) => E.some(([k]) => k === t.e));
-    $("secVenc").style.display = V.length ? "" : "none";
-    if (!V.length) return;
+    const deb = RR.filter((t) => vis(t) && debitado(t) && E.some(([k]) => k === t.e));
+    $("vDeb").innerHTML = deb.length ? `<span><b>Cartões Bradesco vencidos ainda sem baixa no Volpe: ${fmt(sumBy(deb))}</b> (${[...new Set(deb.map((t) => CARD[t.d] + " " + dmy(t.v)))].join(", ")}). Como o débito é automático, já saíram da conta e <b>não</b> entram no cálculo do lote — falta só baixar no Volpe.</span>` : "";
+    $("vDeb").style.display = deb.length ? "" : "none";
+    $("secVenc").style.display = V.length || deb.length ? "" : "none";
+    for (const id of ["tVenc", "tVencLista"]) $(id).style.display = V.length ? "" : "none";
+    if (!V.length) { $("vMarc").textContent = ""; return; }
     const grupos = [["Funcionários", V.filter((t) => t.s === PESSOAL)], ["Demais pagamentos", V.filter((t) => t.s !== PESSOAL)]].filter((g) => g[1].length);
     $("tVenc").innerHTML = `<thead><tr><th></th>${E.map((e) => `<th>${short(e[0])}</th>`).join("")}<th>Total</th></tr></thead><tbody>` +
       grupos.map(([g, it]) => `<tr><td>${g}</td>${E.map((e) => { const v = sumBy(it, e[0]); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(sumBy(it))}</b></td></tr>`).join("") +
       `</tbody><tfoot><tr><td>Total vencido</td>${E.map((e) => `<td>${fmt(sumBy(V, e[0]))}</td>`).join("")}<td class="neg">${fmt(sumBy(V))}</td></tr></tfoot>`;
     $("vSum").textContent = `Ver os ${V.length} títulos vencidos`;
-    $("tVencLista").innerHTML = `<thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
-      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
+    const podeMarcar = (t) => edit(t.e);
+    const ids = [...new Set(V.map((t) => t.id))], marcV = V.filter((t) => MARC.has(t.id));
+    $("vMarc").innerHTML = marcV.length ? `<b>${new Set(marcV.map((t) => t.id)).size} escolhidos · ${fmt(sumBy(marcV))}</b> somando no lote` : "Nenhum escolhido";
+    $("tVencLista").innerHTML = `<thead><tr><th>${ids.some((i) => podeMarcar(V.find((t) => t.id === i))) ? `<button class="link" id="vTodos" type="button">${marcV.length === V.length ? "nenhum" : "todos"}</button>` : ""}</th><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
+      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"${MARC.has(t.id) ? ' class="marc"' : ""}><td>${podeMarcar(t) ? `<input type="checkbox" data-vid="${t.id}" data-e="${t.e}" ${MARC.has(t.id) ? "checked" : ""} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
   }
-  $("cSomaVenc").onchange = (e) => { somaVenc = e.target.checked; render(); };
+  async function marcar(itens, on) { // itens: [[volpe_id, empresa]]
+    for (const [id] of itens) on ? MARC.add(id) : MARC.delete(id);
+    render();
+    const r = on ? await sb.from("lote_vencidos").upsert(itens.map(([id, e]) => ({ lote: lote.key, volpe_id: id, empresa: e })), { onConflict: "lote,volpe_id", ignoreDuplicates: true })
+                 : await sb.from("lote_vencidos").delete().eq("lote", lote.key).in("volpe_id", itens.map((x) => x[0]));
+    if (r.error) { alert("Não foi possível salvar a escolha: " + r.error.message); await carregarLote(); render(); }
+  }
+  $("tVencLista").addEventListener("change", (e) => { const c = e.target.closest("input[data-vid]"); if (!c) return; marcar([[+c.dataset.vid, c.dataset.e]], c.checked); });
+  $("tVencLista").addEventListener("click", (e) => {
+    if (e.target.id !== "vTodos") return;
+    const E = emps(), V = vencidos().filter((t) => E.some(([k]) => k === t.e) && edit(t.e));
+    const todos = V.every((t) => MARC.has(t.id)), m = new Map(V.map((t) => [t.id, t.e]));
+    marcar([...m.entries()], !todos);
+  });
 
   /* ---------- transferências ---------- */
   function renderSug() {
