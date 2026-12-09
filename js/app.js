@@ -1,17 +1,17 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261209143034";
-import { $, esc } from "./util.js?v=20261209143034";
-import { telaPagamentos } from "./pagamentos.js?v=20261209143034";
-import { telaAdmin } from "./admin.js?v=20261209143034";
-import { telaFluxo } from "./fluxo.js?v=20261209143034";
-import { telaContas } from "./contas.js?v=20261209143034";
-import { telaSugestoes } from "./sugestoes.js?v=20261209143034";
-import { telaEndiv } from "./endiv.js?v=20261209143034";
-import { telaFechamento } from "./fechamento.js?v=20261209143034";
-import { telaDre } from "./dre.js?v=20261209143034";
-import { telaAtendimento } from "./atendimento.js?v=20261209143034";
-import { telaCobranca } from "./cobranca.js?v=20261209143034";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261209143034";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261209150328";
+import { $, esc } from "./util.js?v=20261209150328";
+import { telaPagamentos } from "./pagamentos.js?v=20261209150328";
+import { telaAdmin } from "./admin.js?v=20261209150328";
+import { telaFluxo } from "./fluxo.js?v=20261209150328";
+import { telaContas } from "./contas.js?v=20261209150328";
+import { telaSugestoes } from "./sugestoes.js?v=20261209150328";
+import { telaEndiv } from "./endiv.js?v=20261209150328";
+import { telaFechamento } from "./fechamento.js?v=20261209150328";
+import { telaDre } from "./dre.js?v=20261209150328";
+import { telaAtendimento } from "./atendimento.js?v=20261209150328";
+import { telaCobranca } from "./cobranca.js?v=20261209150328";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261209150328";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 export const ctx = { user: null, perfil: null, perms: [] };
@@ -89,7 +89,7 @@ function casca(atual) {
       <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
       <div class="sideNav" id="sideNav">
         <nav>${links.map(([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`).join("")}</nav>
-        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><button id="bSenha">Trocar senha</button><button id="bSair">Sair</button></div>
+        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div><button id="bSenha">Trocar senha</button><button id="bSair">Sair</button></div>
       </div>
     </aside>
     <main id="main"></main></div>`;
@@ -135,6 +135,14 @@ async function iniciar() {
 }
 
 window.addEventListener("hashchange", rota);
+// qualquer erro aparece na tela (para sabermos o que houve no computador de quem usa)
+function avisoErro(msg) {
+  let b = document.getElementById("errBox");
+  if (!b) { b = document.createElement("div"); b.id = "errBox"; b.setAttribute("role", "alert"); document.body.appendChild(b); }
+  b.innerHTML = `<b>Algo deu errado nesta tela.</b> Tire um print e mande para a administradora.<br><code>${esc(String(msg).slice(0, 300))}</code> <button type="button" onclick="this.parentElement.remove()">fechar</button>`;
+}
+window.addEventListener("error", (e) => avisoErro(e.message + (e.filename ? " · " + e.filename.split("/").pop() + ":" + e.lineno : "")));
+window.addEventListener("unhandledrejection", (e) => avisoErro(e.reason?.message || e.reason));
 
 /* ---------- ordenar qualquer tabela clicando no título da coluna ---------- */
 // Linhas de detalhe (cartão aberto, itens) acompanham a linha "mãe". Tabelas com class="nosort" ficam de fora.
