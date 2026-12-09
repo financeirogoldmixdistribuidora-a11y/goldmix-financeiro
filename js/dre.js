@@ -53,14 +53,14 @@ function classificar(t) {
 export async function telaDre(main) {
   const EMPV = empresasVisiveis("dre");
   const hoje = ymd(new Date()), anoAtual = +hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
-  let ano = anoAtual, fEmp = "ALL", modo = "v", abertos = new Set(), DADOS = null, carregado = {};
+  let ano = anoAtual, sel = new Set(EMPV.map((e) => e[0])), modo = "v", abertos = new Set(), DADOS = null, carregado = {};
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>DRE</h1><div class="mute" id="rSub">Demonstração do resultado · regime de caixa</div></div>
     <div class="filters noprint">
       <label class="mute">Ano<br><select id="rAno">${[anoAtual, anoAtual - 1].map((a) => `<option value="${a}">${a}</option>`).join("")}</select></label>
-      <label class="mute">Empresa<br><select id="rEmp"><option value="ALL">Todas (consolidado)</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
+      <div><div class="mute">Unidades</div><div class="unids" id="rEmp" role="group" aria-label="Unidades">${EMPV.map((e) => `<label class="chip chk3"><input type="checkbox" value="${e[0]}" checked> ${esc(short(e[0]))}</label>`).join("")}</div></div>
       <div><div class="mute">Mostrar</div><div class="seg3" role="group" aria-label="O que mostrar" id="rModo"><button data-m="v" aria-pressed="true">Valores</button><button data-m="av" aria-pressed="false">% da receita</button><button data-m="ah" aria-pressed="false">Var. mês anterior</button></div></div>
       <div><div class="mute">&nbsp;</div><button id="rAbrir" type="button">Abrir todos os grupos</button></div>
       <div><div class="mute">&nbsp;</div><button id="rPrint" type="button">Imprimir / PDF</button></div>
@@ -139,13 +139,13 @@ export async function telaDre(main) {
   }
 
   function render() {
-    const D = DADOS, E = fEmp === "ALL" ? EMPV.map((e) => e[0]) : [fEmp];
+    const D = DADOS, E = EMPV.map((e) => e[0]).filter((k) => sel.has(k));
     const meses = []; for (let i = 1; i <= 12; i++) { const m = `${ano}-${String(i).padStart(2, "0")}`; if (m <= mesAtual) meses.push(m); }
     const todos = [`${ano - 1}-12`, ...meses];
     const { L, v, extras } = matriz(D, E, todos);
     const tot = (k) => meses.reduce((a, m) => a + (k(m) || 0), 0);
     const parcial = meses.includes(mesAtual);
-    $("rSub").textContent = `${ano} · ${fEmp === "ALL" ? "consolidado" : short(fEmp)} · regime de caixa`;
+    $("rSub").textContent = `${ano} · ${E.length === EMPV.length ? "todas as unidades" : E.length ? E.map(short).join(" + ") : "nenhuma unidade marcada"} · regime de caixa`;
 
     // KPIs (ano até o último mês fechado + mês atual parcial)
     const rec = tot((m) => L.REC[m]), lb = tot((m) => L.LB[m]), op = tot((m) => L.OP[m]), lq = tot((m) => L.LIQ[m]);
@@ -205,7 +205,12 @@ export async function telaDre(main) {
     if (main.isConnected) render();
   }
   $("rAno").onchange = (e) => { ano = +e.target.value; atualizar(); };
-  $("rEmp").onchange = (e) => { fEmp = e.target.value; render(); };
+  try { const g = JSON.parse(localStorage.getItem("dre_unidades") || "null"); if (Array.isArray(g) && g.length) { sel = new Set(g.filter((k) => EMPV.some((e) => e[0] === k))); for (const c of $("rEmp").querySelectorAll("input")) c.checked = sel.has(c.value); } } catch (e) {}
+  $("rEmp").addEventListener("change", (e) => {
+    const c = e.target; if (c.checked) sel.add(c.value); else sel.delete(c.value);
+    try { localStorage.setItem("dre_unidades", JSON.stringify([...sel])); } catch (x) {}
+    if (DADOS) render();
+  });
   $("rModo").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; modo = b.dataset.m; for (const x of $("rModo").querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); render(); });
   $("rAbrir").onclick = () => { if (abertos.size) abertos.clear(); else for (const g of [...TODOS, { cod: "999" }]) abertos.add(g.cod); render(); };
   $("rPrint").onclick = () => window.print();

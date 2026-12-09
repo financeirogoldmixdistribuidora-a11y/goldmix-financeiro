@@ -224,3 +224,4 @@ table.dre tr.ri td{font-size:13px;color:var(--mute)}table.dre tr.ri td:first-chi
 table.dre tr.rsec td{font-weight:700;color:var(--navy);padding-top:14px;border-bottom:2px solid var(--navy)}
 table.dre tr.rfim td{background:var(--navy);color:#fff}table.dre tr.rfim td:first-child{background:var(--navy)}table.dre tr.rfim td.neg{color:#ffb4a0}
 @media print{table.dre td,table.dre th{font-size:10px;padding:3px 5px}table.dre td:first-child{min-width:180px}}
+.unids{display:flex;flex-wrap:wrap;gap:6px;min-height:44px;align-items:center}.unids .chip{font-size:14px;padding:6px 12px;cursor:pointer}
