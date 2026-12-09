@@ -61,7 +61,7 @@ def salvar_estado(st):
 
 # ---------- coletas (devolvem as linhas prontas para o Supabase) ----------
 def coleta_titulos():
-    return [{'volpe_id': r['id'], 'vencimento': r['venc'], 'empresa': EMP[str(r['emp']).strip()],
+    return [{'volpe_id': r['id'], 'vencimento': r['venc'], 'emissao': r.get('emis'), 'empresa': EMP[str(r['emp']).strip()],
              'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'seg_cod': cl(r.get('seg_cod')), 'tipo_doc': cl(r['doc']),
              'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
              'valor': round(float(r['valor']), 2), 'moeda': cl(r['moeda']), 'valor_moeda': round(float(r['valor_moeda'] or 0), 2),
@@ -79,9 +79,14 @@ def coleta_vendas(dias):
     return sorted([{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'valor': round(float(r['v'] or 0), 2)}
                    for r in volpe(sql) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa']))
 
+def coleta_vendas_dre():
+    return sorted([{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'garantia': bool(r['g']), 'valor': round(float(r['v'] or 0), 2),
+                    'cmv': round(float(r['cmv'] or 0), 2), 'cmv_estimado': bool(r['est'])}
+                   for r in volpe(ler_sql('vendas_dre.sql')) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa'], r['garantia']))
+
 def coleta_pagos(recentes):
     filtro = "and m.DT_PAGAMENTO >= dateadd(day,-3,cast(getdate() as date))" if recentes else ""
-    return sorted([{'rateio_id': r['rateio_id'], 'volpe_id': r['id'], 'vencimento': r['venc'], 'pagamento': r['pag'],
+    return sorted([{'rateio_id': r['rateio_id'], 'volpe_id': r['id'], 'vencimento': r['venc'], 'emissao': r.get('emis'), 'pagamento': r['pag'],
              'empresa': EMP[str(r['emp']).strip()], 'seg_pai': cl(r['seg_pai']), 'segmento': cl(r['seg']), 'seg_cod': cl(r.get('seg_cod')), 'tipo_doc': cl(r['doc']),
              'fornecedor': cl(r['fornecedor']), 'referencia': cl(r['ref']), 'centro_custo': cl(r['cc']),
              'valor': round(float(r['valor']), 2), 'valor_pago': round(float(r['valor_pago'] or 0), 2)}
@@ -117,6 +122,18 @@ def rodar(completa, st):
         for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
         st[chave] = h; mudou.append(f'vendas_diarias: {len(v)} linhas')
         if completa: log('vendas_diarias', len(v), True)
+    if completa and time.time() - st.get('vendas_dre_ts', 0) > 7200:  # vendas com custo (DRE): consulta pesada, no máximo a cada 2 h
+        st['vendas_dre_ts'] = time.time()
+        try:
+            vd = coleta_vendas_dre(); h = hsh(vd)
+            if st.get('vendas_dre') != h:
+                ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in vd]
+                for i in range(0, len(rows), 500): api('POST', 'vendas_dre?on_conflict=data,empresa,garantia', rows[i:i+500], 'resolution=merge-duplicates')
+                api('DELETE', 'vendas_dre?sincronizado_em=lt.' + urllib.parse.quote(ts))
+                st['vendas_dre'] = h; mudou.append(f'vendas_dre: {len(vd)} linhas')
+            log('vendas_dre', len(vd), True)
+        except Exception as ex:  # não derruba o resto da sincronização
+            log('vendas_dre', 0, False, str(ex)); registrar_local(f'ERRO vendas_dre {ex}')
     pg = coleta_pagos(recentes=not completa); h = hsh(pg)
     chave = 'pagos_full' if completa else 'pagos_rec'
     if completa or st.get(chave) != h:

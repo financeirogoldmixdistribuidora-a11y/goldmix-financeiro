@@ -57,7 +57,7 @@ export async function telaDre(main) {
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
-  <div class="top"><div><h1>DRE</h1><div class="mute" id="rSub">Demonstração do resultado · regime de caixa</div></div>
+  <div class="top"><div><h1>DRE</h1><div class="mute" id="rSub">Demonstração do resultado · competência (mês de emissão)</div></div>
     <div class="filters noprint">
       <label class="mute">Ano<br><select id="rAno">${[anoAtual, anoAtual - 1].map((a) => `<option value="${a}">${a}</option>`).join("")}</select></label>
       <div><div class="mute">Unidades</div><div class="unids" id="rEmp" role="group" aria-label="Unidades">${EMPV.map((e) => `<label class="chip chk3"><input type="checkbox" value="${e[0]}" checked> ${esc(short(e[0]))}</label>`).join("")}</div></div>
@@ -90,34 +90,45 @@ export async function telaDre(main) {
   async function carregar(a) {
     if (carregado[a]) return carregado[a];
     const ini = `${a - 1}-12-01`, fim = `${a}-12-31`; // dezembro anterior para a variação de janeiro
-    const [p, v] = await Promise.all([
-      pagina("titulos_pagos", "rateio_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,referencia,fornecedor,valor_pago", (q) => q.gte("pagamento", ini).lte("pagamento", fim).order("rateio_id")),
-      pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", ini).lte("data", fim).order("data")),
+    const COLS = "vencimento,emissao,empresa,seg_pai,segmento,seg_cod,referencia,fornecedor,valor";
+    // competência = mês de EMISSÃO do título (pago ou em aberto). Até a sincronização trazer a emissão, usa o pagamento.
+    const { count: comEmissao } = await sb.from("titulos_pagos").select("rateio_id", { count: "exact", head: true }).not("emissao", "is", null);
+    const competencia = (comEmissao || 0) > 0;
+    const [p, ab, vd] = await Promise.all([
+      competencia
+        ? pagina("titulos_pagos", "rateio_id,pagamento," + COLS, (q) => q.gte("emissao", ini).lte("emissao", fim).order("rateio_id"))
+        : pagina("titulos_pagos", "rateio_id,pagamento,valor_pago," + COLS, (q) => q.gte("pagamento", ini).lte("pagamento", fim).order("rateio_id")),
+      competencia ? pagina("titulos_pagar", "id," + COLS, (q) => q.gte("emissao", ini).lte("emissao", fim).order("id")) : Promise.resolve([]),
+      pagina("vendas_dre", "data,empresa,garantia,valor,cmv,cmv_estimado", (q) => q.gte("data", ini).lte("data", fim).order("data")),
     ]);
+    let V, temCmv = vd.length > 0;
+    if (temCmv) V = vd.map((r) => ({ m: r.data.slice(0, 7), e: r.empresa, g: r.garantia, x: +r.valor, c: +r.cmv, est: r.cmv_estimado }));
+    else V = (await pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", ini).lte("data", fim).order("data"))).map((r) => ({ m: r.data.slice(0, 7), e: r.empresa, g: false, x: +r.valor, c: 0 }));
     const T = [];
-    let temVenc2025 = false, fora = 0;
-    for (const r of p) {
+    let fora = 0;
+    for (const r of [...p.map((x) => ({ ...x, pago: true })), ...ab]) {
       if (ehIntercompany(r.referencia)) continue;
-      const t = { m: r.pagamento.slice(0, 7), e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +(r.valor_pago || 0) };
+      const ref = competencia ? r.emissao : r.pagamento;
+      const t = { m: ref.slice(0, 7), e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +((competencia ? r.valor : r.valor_pago) || 0), aberto: !r.pago };
       Object.assign(t, classificar(t)); t.nomeSeg = r.segmento || "Sem segmento";
       const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
       if (EXCLUIDOS.has(t.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(t.g)) { fora += t.x; continue; }
-      // regra do BI: Anderson Melo fora a partir de out/2025
-      if (semAc(r.fornecedor).includes("ANDERSON MELO") && (r.vencimento || r.pagamento) >= "2025-10-01") { fora += t.x; continue; }
-      // provisão especial: até set/2026 conta como pró-labore; depois não entra
-      if (t.i === "217001" || t.g === "217") { if ((r.vencimento || r.pagamento) < "2026-10-01") { t.g = "218"; t.i = "218001"; } else { fora += t.x; continue; } }
-      if (r.vencimento < "2026-01-01") temVenc2025 = true;
+      const em = r.emissao || r.vencimento || r.pagamento;
+      // regra do BI: Anderson Melo fora a partir de out/2025 (emissão)
+      if (semAc(r.fornecedor).includes("ANDERSON MELO") && em >= "2025-10-01") { fora += t.x; continue; }
+      // provisão especial: emitida até set/2026 conta como pró-labore; depois não entra
+      if (t.i === "217001" || t.g === "217") { if (em < "2026-10-01") { t.g = "218"; t.i = "218001"; } else { fora += t.x; continue; } }
       T.push(t);
     }
-    const V = v.map((r) => ({ m: r.data.slice(0, 7), e: r.empresa, x: +r.valor }));
-    return (carregado[a] = { T, V, temVenc2025, minPag: p.reduce((m, r) => (!m || r.pagamento < m ? r.pagamento : m), null) });
+    const emAberto = T.filter((t) => t.aberto).reduce((s, t) => s + t.x, 0);
+    return (carregado[a] = { T, V, competencia, temCmv, emAberto, cmvEst: V.some((r) => r.est && r.c) });
   }
 
   // monta a matriz: linha -> mês -> valor
   function matriz(D, E, meses) {
     const M = {}; const add = (k, m, x) => { (M[k] = M[k] || {})[m] = (M[k][m] || 0) + x; };
     const extras = {}; // itens fora da estrutura, por grupo
-    for (const r of D.V) if (E.includes(r.e)) add("REC", r.m, r.x);
+    for (const r of D.V) if (E.includes(r.e)) { if (r.g) add("GAR", r.m, r.c); else { add("REC", r.m, r.x); add("CMVV", r.m, r.c); } }
     for (const t of D.T) {
       if (!E.includes(t.e)) continue;
       add("G" + t.g, t.m, t.x); add("I" + t.i, t.m, t.x);
@@ -126,9 +137,10 @@ export async function telaDre(main) {
     const v = (k, m) => M[k]?.[m] || 0;
     const L = {}; const set = (k, f) => { L[k] = {}; for (const m of meses) L[k][m] = f(m); };
     set("REC", (m) => v("REC", m));
+    set("GAR", (m) => -v("GAR", m)); // prejuízo de garantia = custo das peças de garantia
     set("IMP", (m) => -v("G213", m));
-    set("RL", (m) => L.REC[m] + L.IMP[m]);
-    set("CMV", (m) => -v("G223", m));
+    set("RL", (m) => L.REC[m] + L.GAR[m] + L.IMP[m]);
+    set("CMV", (m) => -v("CMVV", m));
     set("LB", (m) => L.RL[m] + L.CMV[m]);
     const gruposDesp = [...DESPESAS.map((g) => g.cod), "999"];
     set("DESP", (m) => -gruposDesp.reduce((a, g) => a + v("G" + g, m), 0));
@@ -145,16 +157,17 @@ export async function telaDre(main) {
     const { L, v, extras } = matriz(D, E, todos);
     const tot = (k) => meses.reduce((a, m) => a + (k(m) || 0), 0);
     const parcial = meses.includes(mesAtual);
-    $("rSub").textContent = `${ano} · ${E.length === EMPV.length ? "todas as unidades" : E.length ? E.map(short).join(" + ") : "nenhuma unidade marcada"} · regime de caixa`;
+    $("rSub").textContent = `${ano} · ${E.length === EMPV.length ? "todas as unidades" : E.length ? E.map(short).join(" + ") : "nenhuma unidade marcada"} · ${D.competencia ? "competência (mês de emissão)" : "regime de caixa (provisório)"}`;
 
     // KPIs (ano até o último mês fechado + mês atual parcial)
     const rec = tot((m) => L.REC[m]), lb = tot((m) => L.LB[m]), op = tot((m) => L.OP[m]), lq = tot((m) => L.LIQ[m]);
     const k = (id, val, sub) => { $(id).textContent = (val < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(val)).toLocaleString("pt-BR"); $(id).className = "num" + (id === "kRec" ? "" : val < 0 ? " neg" : " pos"); $(id + "S").textContent = sub; };
     k("kRec", rec, `${meses.length} ${meses.length === 1 ? "mês" : "meses"}${parcial ? " (o atual parcial)" : ""}`);
     k("kLb", lb, `margem ${pct(lb / rec)}`); k("kOp", op, `margem ${pct(op / rec)}`); k("kLiq", lq, `margem ${pct(lq / rec)}`);
-    const av = []; if (!D.temVenc2025 && ano <= 2026) av.push("títulos com vencimento em 2025 pagos em 2026 ainda não carregados (entram com a atualização do servidor) — janeiro e fevereiro/2026 ficam com despesas a menos");
-    if (ano < 2026 && (!D.minPag || D.minPag > `${ano}-01-15`)) av.push(`pagamentos de ${ano} ainda não carregados (entram com a atualização do servidor)`);
-    $("rBase").innerHTML = `Receita = vendas do Volpe (sem transferência entre unidades) · despesas = valores pagos no mês, pelo segmento do rateio · sem intercompany · fora da DRE (como no BI): principal de empréstimos, investimentos, melhorias, imobilizado, compras de mercadoria/insumos, DL/ADL e receitas lançadas no contas a pagar · provisão especial até set/2026 entra como pró-labore · <b>CMV (custo das vendas) e ajustes da receita ainda em implantação</b>${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
+    const av = [];
+    if (!D.competencia) av.push("a data de emissão dos títulos ainda não chegou da sincronização: por enquanto as despesas estão pelo mês de pagamento");
+    if (!D.temCmv) av.push("o custo das vendas (CMV) ainda não chegou da sincronização: CMV aparece zerado");
+    $("rBase").innerHTML = `Receita = vendas do Volpe sem transferência entre unidades e sem garantia (venda direta/galpão/devolução do LAB contam para Fortaleza) · CMV = custo médio × quantidade vendida${D.cmvEst ? " (Belém, Natal e LAB pelo custo médio de Fortaleza do mesmo produto)" : ""} · despesas pelo <b>mês de emissão</b> (pagas e em aberto${D.emAberto ? `; ${Math.round(D.emAberto).toLocaleString("pt-BR")} em aberto` : ""}), valor sem juros, pelo segmento do rateio · sem intercompany · fora da DRE (como no BI): principal de empréstimos, investimentos, melhorias, imobilizado, compras de mercadoria/insumos, DL/ADL e receitas lançadas no contas a pagar · provisão especial emitida até set/2026 entra como pró-labore${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
 
     // célula conforme o modo
     const cel = (serie, m, i, opts = {}) => {
@@ -184,9 +197,10 @@ export async function telaDre(main) {
       }
     };
     linha("rt", "Receita com vendas", (m) => L.REC[m], { rec: true });
+    if (todos.some((m) => L.GAR[m])) linha("ri", "Prejuízo de garantia (custo)", (m) => L.GAR[m]);
     grupo(IMPOSTOS);
     linha("rl", "= Receita líquida", (m) => L.RL[m], { res: true });
-    grupo(CMV);
+    linha("rg", "(−) CMV – custo das vendas", (m) => L.CMV[m]);
     linha("rl", "= Lucro bruto", (m) => L.LB[m], { res: true });
     h += `<tr class="rsec"><td class="l" colspan="${meses.length + (modo === "v" ? 3 : 2)}">Despesas</td></tr>`;
     for (const g of DESPESAS) grupo(g);
@@ -195,7 +209,7 @@ export async function telaDre(main) {
     linha("rl", "= Resultado operacional antes do IR/CS", (m) => L.OP[m], { res: true });
     grupo(IRCS);
     linha("rt rfim", "= Resultado líquido do exercício", (m) => L.LIQ[m], { res: true });
-    $("rTab").innerHTML = h + `</tbody>${parcial ? `<caption class="mute" style="caption-side:bottom;text-align:left;font-size:12px;padding-top:6px">* ${MES3[+mesAtual.slice(5) - 1]} em andamento (vendas até ontem, pagamentos até hoje).</caption>` : ""}`;
+    $("rTab").innerHTML = h + `</tbody>${parcial ? `<caption class="mute" style="caption-side:bottom;text-align:left;font-size:12px;padding-top:6px">* ${MES3[+mesAtual.slice(5) - 1]} em andamento.</caption>` : ""}`;
     $("rAbrir").textContent = abertos.size ? "Fechar todos os grupos" : "Abrir todos os grupos";
   }
 
