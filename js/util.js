@@ -1,4 +1,4 @@
-import { EMP } from "./config.js?v=20261209150328";
+import { EMP } from "./config.js?v=20261209174824";
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const fmt = (v) => (+v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -29,4 +29,17 @@ export function parcela(doc) {
   m = s.match(/(?:^|[^\d])(\d{1,3})\s*\/\s*(\d{1,3})\s*$/);
   if (m && +m[1] >= 1 && +m[1] <= +m[2] && +m[2] > 1) return { txt: `${+m[1]}/${+m[2]}`, n: +m[1], de: +m[2] };
   return null;
+}
+
+// Um título do Volpe pode ter vários rateios (centros de custo/segmentos): junta numa linha por título e empresa, somando o valor
+export function porTitulo(arr) {
+  const m = new Map(), out = [];
+  for (const t of arr) {
+    if (!t.id) { out.push(t); continue; }
+    const k = t.id + "|" + t.e + "|" + (t.st || "") + "|" + (t.p || "");
+    const a = m.get(k);
+    if (a) { a.x += t.x; if (a.xo != null && t.xo != null) a.xo += t.xo; a.nrat++; if (a.s !== t.s && !a.s.includes(" + ")) a.s = a.s + " + …"; }
+    else { const c = { ...t, nrat: 1 }; m.set(k, c); out.push(c); }
+  }
+  return out;
 }

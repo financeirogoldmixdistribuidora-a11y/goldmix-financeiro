@@ -1,7 +1,7 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261209150328";
-import { CARD } from "./config.js?v=20261209150328";
-import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela } from "./util.js?v=20261209150328";
-import { botaoCmt } from "./comentarios.js?v=20261209150328";
+import { sb, empresasVisiveis } from "./app.js?v=20261209174824";
+import { CARD } from "./config.js?v=20261209174824";
+import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261209174824";
+import { botaoCmt } from "./comentarios.js?v=20261209174824";
 
 /* Contas a pagar — como a página do BI: filtros de ano, mês e status (pendente / pago / todos).
    Pendentes vêm de titulos_pagar (valor original, sem juros de prorrogação);
@@ -113,7 +113,7 @@ export async function telaContas(main) {
     const F = (q ? L.filter((t) => (t.f + " " + t.r + " " + t.s + " " + (t.pc?.txt || "")).toUpperCase().includes(q)) : L).slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x);
     // cartões: um item por fatura (cartão + vencimento + situação; empresas juntas), com os lançamentos recolhidos
     const itens = [], faturas = {};
-    for (const t of F) {
+    for (const t of porTitulo(F)) {
       if (!CARD[t.d]) { itens.push({ t }); continue; }
       const k = [t.d, t.v, t.st].join("|"); // fatura = cartão + vencimento (todas as empresas juntas)
       if (!faturas[k]) { faturas[k] = { k, d: t.d, v: t.v, e: t.e, st: t.st, p: t.p, x: 0, L: [] }; itens.push({ c: faturas[k] }); }

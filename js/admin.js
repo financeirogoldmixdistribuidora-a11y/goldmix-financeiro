@@ -1,6 +1,6 @@
-import { sb, ctx } from "./app.js?v=20261209150328";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261209150328";
-import { $, esc, when, senhaAleatoria } from "./util.js?v=20261209150328";
+import { sb, ctx } from "./app.js?v=20261209174824";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261209174824";
+import { $, esc, when, senhaAleatoria } from "./util.js?v=20261209174824";
 
 async function chamar(corpo) {
   const { data: { session } } = await sb.auth.getSession();
