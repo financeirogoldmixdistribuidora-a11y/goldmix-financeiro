@@ -125,7 +125,7 @@ export async function telaContas(main) {
       itens.slice(0, limite).map((it) => {
         if (it.t) return linhaT(it.t);
         const c = it.c, ab = abertosCard.has(c.k);
-        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${(() => { const es = [...new Set(c.L.map((t) => t.e))]; return es.length > 1 ? es.map(short).join(" + ") : short(es[0]); })()}</td><td class="l" colspan="3"><button class="link">${ab ? "▾" : "▸"} Cartão ${esc(CARD[c.d].replace(/^CARTAO\s*/, ""))}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
+        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${(() => { const es = [...new Set(c.L.map((t) => t.e))]; return es.length > 1 ? es.map(short).join(" + ") : short(es[0]); })()}</td><td class="l" colspan="3"><button class="link">${ab ? "▾" : "▸"} ${esc(CARD[c.d])}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
           (ab ? c.L.slice().sort((x, y) => y.x - x.x).map((t) => linhaT(t, true)).join("") : "");
       }).join("") +
       `</tbody><tfoot><tr><td colspan="7">${F.length} lançamentos${q ? " encontrados" : ""}${Object.keys(faturas).length ? ` · ${Object.keys(faturas).length} faturas de cartão agrupadas` : ""}</td><td>${fmt(soma(F))}</td></tr></tfoot>`;
