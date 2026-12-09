@@ -1,5 +1,6 @@
-import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js";
+import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261209143034";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261209143034";
+import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261209143034";
 
 /* Fluxo de caixa — mesma lógica da página PROJECAO do BI Alfa:
    saldo de hoje + vendas previstas − pagamentos = saldo projetado (por semana ou por mês).
@@ -156,11 +157,11 @@ export async function telaFluxo(main) {
   async function carregar() {
     ALTER = await status().catch(() => null);
     const [t, v] = await Promise.all([
-      pagina("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,moeda,valor_moeda", (q) => q.order("id")),
+      pagina("titulos_pagar", "id,volpe_id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,moeda,valor_moeda", (q) => q.order("id")),
       pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", addD(hoje, -500)).order("data")),
       carregarSaldos(), carregarSims(), carregarAvisos(),
     ]);
-    TIT = t.map((r) => ({ v: r.vencimento, e: r.empresa, s: r.seg_pai || "(sem segmento)", d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", g: ehIntercompany(r.referencia) ? (String(r.referencia).trim().toUpperCase().startsWith("QUIT DIV") ? "QUIT DIV" : "DIV ENTRE UND") : refAgrupada(r.referencia), x: +r.valor, m: r.moeda, xm: +r.valor_moeda || 0 }));
+    TIT = t.map((r) => ({ id: r.volpe_id, v: r.vencimento, e: r.empresa, s: r.seg_pai || "(sem segmento)", d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", g: ehIntercompany(r.referencia) ? (String(r.referencia).trim().toUpperCase().startsWith("QUIT DIV") ? "QUIT DIV" : "DIV ENTRE UND") : refAgrupada(r.referencia), x: +r.valor, m: r.moeda, xm: +r.valor_moeda || 0 }));
     VEND = {}; ultVenda = null;
     for (const r of v) { (VEND[r.empresa] = VEND[r.empresa] || {})[r.data] = +r.valor; if (!ultVenda || r.data > ultVenda) ultVenda = r.data; }
     await carregarMedias().catch(() => { MEDIA = {}; });
@@ -399,8 +400,8 @@ export async function telaFluxo(main) {
     return `<div class="detw">
       <div class="card"><h3 style="margin:0 0 6px">${modo === "sem" ? "Por vencimento e empresa" : "Por semana e empresa"}</h3><div class="scroll"><table>${cab(modo === "sem" ? "Vencimento" : "Semana")}<tbody>${grupos.map(([r, arr]) => linha(r, arr)).join("")}</tbody>${rod}</table></div></div>
       <div class="card"><h3 style="margin:0 0 6px">Por segmento e empresa</h3><div class="scroll"><table>${cab("Segmento")}<tbody>${segs.map(([sg, arr]) => linha(sg === "COMPRA SIMULADA" ? '<span class="tag simtag">COMPRA SIMULADA</span>' : esc(sg) + (arr.some((t) => t.est) ? ` <span class="tag esttag" title="inclui estimativa de despesa ainda não lançada">${arr.every((t) => t.est) ? "estimado" : "inclui estimativa"}</span>` : ""), arr)).join("")}</tbody>${rod}</table></div>
-        <details class="v" style="margin-top:8px"><summary class="mute">Ver os ${lista.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
-          lista.map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(vt(t))}</td></tr>`).join("")}</tbody></table></div></details></div>
+        <details class="v" style="margin-top:8px"><summary class="mute">Ver os ${lista.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th><th></th></tr></thead><tbody>${
+          lista.map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(vt(t))}</td><td>${t.id && !t.sim && !t.est ? botaoCmt("fluxo", { ...t, x: vt(t) }) : ""}</td></tr>`).join("")}</tbody></table></div></details></div>
     </div>`;
   }
 

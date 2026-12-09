@@ -1,16 +1,17 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js";
-import { $, esc } from "./util.js";
-import { telaPagamentos } from "./pagamentos.js";
-import { telaAdmin } from "./admin.js";
-import { telaFluxo } from "./fluxo.js";
-import { telaContas } from "./contas.js";
-import { telaSugestoes } from "./sugestoes.js";
-import { telaEndiv } from "./endiv.js";
-import { telaFechamento } from "./fechamento.js";
-import { telaDre } from "./dre.js";
-import { telaAtendimento } from "./atendimento.js";
-import { telaCobranca } from "./cobranca.js";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261209143034";
+import { $, esc } from "./util.js?v=20261209143034";
+import { telaPagamentos } from "./pagamentos.js?v=20261209143034";
+import { telaAdmin } from "./admin.js?v=20261209143034";
+import { telaFluxo } from "./fluxo.js?v=20261209143034";
+import { telaContas } from "./contas.js?v=20261209143034";
+import { telaSugestoes } from "./sugestoes.js?v=20261209143034";
+import { telaEndiv } from "./endiv.js?v=20261209143034";
+import { telaFechamento } from "./fechamento.js?v=20261209143034";
+import { telaDre } from "./dre.js?v=20261209143034";
+import { telaAtendimento } from "./atendimento.js?v=20261209143034";
+import { telaCobranca } from "./cobranca.js?v=20261209143034";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261209143034";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 export const ctx = { user: null, perfil: null, perms: [] };
@@ -78,6 +79,7 @@ function casca(atual) {
   if (podeVer("dre")) links.push(["dre", "DRE", "M4 4h16v16H4zM4 9h16M9 9v11"]);
   if (podeVer("atendimento")) links.push(["atendimento", "Atendimento (lab)", "M4 13a8 8 0 0 1 16 0M4 13v3a2 2 0 0 0 2 2h1v-6H6M20 13v3a2 2 0 0 1-2 2h-1v-6h1"]);
   if (podeVer("cobranca")) links.push(["cobranca", "Cobrança (lab)", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6"]);
+  if (ctx.perfil.admin || podeVer("comentarios")) links.push(["comentarios", 'Comentários <span class="navb" id="navCmt" style="display:none"></span>', "M4 5h16v11H8l-4 4z"]);
   if (podeVer("sugestoes")) links.push(["sugestoes", "Sugestões", "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -101,10 +103,11 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), sugestoes: podeVer("sugestoes"), admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "sugestoes", "admin"].find((k) => ok[k]) || "";
+  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "comentarios", "sugestoes", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
+  carregarAbertos().catch(() => {});
   if (r === "pagamentos") telaPagamentos(main);
   else if (r === "admin") telaAdmin(main);
   else if (r === "contas") telaContas(main);
@@ -114,6 +117,7 @@ function rota() {
   else if (r === "dre") telaDre(main);
   else if (r === "atendimento") telaAtendimento(main);
   else if (r === "cobranca") telaCobranca(main);
+  else if (r === "comentarios") telaComentarios(main);
   else telaFluxo(main);
 }
 

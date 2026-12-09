@@ -262,3 +262,7 @@ table.reltab{width:100%}table.reltab td,table.reltab th{padding:5px 8px;font-siz
 #aTab td,#aTab th{padding:6px 7px;font-size:13px}#aTab td.wrapcell{min-width:150px;max-width:240px}
 .kpi6 .num{font-size:clamp(20px,2.1vw,30px)}
 #relatorio{overflow-x:auto}.cobr{grid-template-columns:minmax(330px,1fr) minmax(0,2.2fr)}#cOticas td,#cOticas th{font-size:13px;padding:6px 6px}
+.adj{font-size:11px;margin-top:3px;text-align:right;white-space:nowrap}
+.cmtb{border:0;background:none;padding:2px 4px;cursor:pointer;opacity:.45;font-size:15px;min-height:0}.cmtb:hover,.cmtb.tem{opacity:1}.cmtb sup{color:#f14925;font-weight:700}
+.cmt{border-left:3px solid #f0b400;background:#fff;border-radius:8px;padding:10px 12px;margin:8px 0}.cmt.executado{border-left-color:#1a7f4b;opacity:.85}.cmtt{margin:4px 0;white-space:pre-wrap}
+.navb{background:#f14925;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;margin-left:6px}

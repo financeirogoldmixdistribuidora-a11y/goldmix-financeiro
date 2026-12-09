@@ -1,6 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela } from "./util.js";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261209143034";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261209143034";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela } from "./util.js?v=20261209143034";
+import { botaoCmt } from "./comentarios.js?v=20261209143034";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -39,7 +40,7 @@ export async function telaPagamentos(main) {
   const LOTES = listaLotes();
   let fEmp = "ALL", cPer = "m0", cEmp = "ALL", lote = LOTES.atual, MARC = new Set();
   let ALTER = null, ULT = null, editando = false;
-  let RR = [], S = {}, SMETA = {}, CX = {}, LIM = {}, LMETA = {}, TRANS = [], APROV = {}, SYNC = null, NOMES = {}, sugList = [];
+  let RR = [], TREC = [], S = {}, SMETA = {}, CX = {}, LIM = {}, LMETA = {}, TRANS = [], APROV = {}, SYNC = null, NOMES = {}, sugList = [];
   const edit = (e) => podeEditar("pagamentos", e);
   const editAlgum = EMPV.some(([k]) => edit(k));
 
@@ -127,6 +128,8 @@ export async function telaPagamentos(main) {
     ]);
     S = {}; SMETA = {}; CX = {}; LIM = {}; LMETA = {};
     for (const r of s.data || []) { (S[r.empresa] = S[r.empresa] || {})[r.banco] = +r.saldo; (SMETA[r.empresa] = SMETA[r.empresa] || {})[r.banco] = r; }
+    const { data: tr } = await sb.from("transferencias").select("*").gte("feito_em", new Date(Date.now() - 10 * 864e5).toISOString());
+    TREC = tr || [];
     for (const r of c.data || []) CX[r.empresa] = r;
     for (const r of l.data || []) { LIM[r.empresa] = +r.valor; LMETA[r.empresa] = r; }
     SYNC = (y.data || []).find((r) => r.tabela === "titulos_pagar" && r.ok) || null;
@@ -157,7 +160,10 @@ export async function telaPagamentos(main) {
 
   /* ---------- cálculos ---------- */
   const emps = () => (fEmp === "ALL" ? EMPV : EMPV.filter((e) => e[0] === fEmp));
-  const sal = (e, b) => (b === "Caixa interno" ? +(CX[e]?.saldo || 0) : +(S[e]?.[b] || 0));
+  // transferências registradas DEPOIS do saldo informado ainda não estão nele: entram no cálculo.
+  // Quando alguém digita o saldo de novo (já com a transferência feita no banco), ela deixa de ser somada.
+  const ajusteTransf = (e, b) => { const t0 = SMETA[e]?.[b]?.atualizado_em || ""; let a = 0; for (const t of TREC) { if (t.feito_em <= t0) continue; if (t.de_empresa === e && t.de_banco === b) a -= +t.valor; if (t.para_empresa === e && t.para_banco === b) a += +t.valor; } return a; };
+  const sal = (e, b) => (b === "Caixa interno" ? +(CX[e]?.saldo || 0) : +(S[e]?.[b] || 0) + ajusteTransf(e, b));
   const salTot = (e) => BCO.reduce((a, b) => a + sal(e, b), 0);
   const lim = (e) => +(LIM[e] || 0);
   const vis = (t) => EMPV.some((e) => e[0] === t.e);
@@ -219,8 +225,8 @@ export async function telaPagamentos(main) {
     const podeMarcar = (t) => edit(t.e);
     const ids = [...new Set(V.map((t) => t.id))], marcV = V.filter((t) => MARC.has(t.id));
     $("vMarc").innerHTML = marcV.length ? `<b>${new Set(marcV.map((t) => t.id)).size} escolhidos · ${fmt(sumBy(marcV))}</b> somando no lote` : "Nenhum escolhido";
-    $("tVencLista").innerHTML = `<thead><tr><th>${ids.some((i) => podeMarcar(V.find((t) => t.id === i))) ? `<button class="link" id="vTodos" type="button">${marcV.length === V.length ? "nenhum" : "todos"}</button>` : ""}</th><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
-      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"${MARC.has(t.id) ? ' class="marc"' : ""}><td>${podeMarcar(t) ? `<input type="checkbox" data-vid="${t.id}" data-e="${t.e}" ${MARC.has(t.id) ? "checked" : ""} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="${t.pc?.ref ? "mute" : ""}">${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
+    $("tVencLista").innerHTML = `<thead><tr><th>${ids.some((i) => podeMarcar(V.find((t) => t.id === i))) ? `<button class="link" id="vTodos" type="button">${marcV.length === V.length ? "nenhum" : "todos"}</button>` : ""}</th><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th><th></th></tr></thead><tbody>` +
+      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"${MARC.has(t.id) ? ' class="marc"' : ""}><td>${podeMarcar(t) ? `<input type="checkbox" data-vid="${t.id}" data-e="${t.e}" ${MARC.has(t.id) ? "checked" : ""} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="${t.pc?.ref ? "mute" : ""}">${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td><td>${botaoCmt("pagamentos", t)}</td></tr>`).join("") + `</tbody>`;
   }
   async function marcar(itens, on) { // itens: [[volpe_id, empresa]]
     for (const [id] of itens) on ? MARC.add(id) : MARC.delete(id);
@@ -267,20 +273,25 @@ export async function telaPagamentos(main) {
     if (!(v > 0) || (de.e === para.e && de.b === para.b)) { tMsg("Confira origem, destino e valor.", true); return false; }
     const { error } = await sb.from("transferencias").insert({ lote: lote.key, de_empresa: de.e, de_banco: de.b, para_empresa: para.e, para_banco: para.b, valor: v, observacao: obs || null });
     if (error) { tMsg("Não foi possível registrar: " + error.message, true); return false; }
-    const agora = new Date().toISOString();
-    const { error: e2 } = await sb.from("saldos_bancarios").upsert([
-      { empresa: de.e, banco: de.b, saldo: sal(de.e, de.b) - v, atualizado_por: ctx.user.id, atualizado_em: agora },
-      { empresa: para.e, banco: para.b, saldo: sal(para.e, para.b) + v, atualizado_por: ctx.user.id, atualizado_em: agora },
-    ]);
-    if (e2) tMsg("Transferência registrada, mas os saldos não foram atualizados: " + e2.message, true);
-    else tMsg(`Registrado: ${short(de.e)} · ${de.b} → ${short(para.e)} · ${para.b} ${brl(v)}. Saldos atualizados.`);
+    tMsg(`Registrado: ${short(de.e)} · ${de.b} → ${short(para.e)} · ${para.b} ${brl(v)}. O cálculo já desconta da origem e soma no destino até o saldo ser informado de novo.`);
     await Promise.all([carregarSaldos(), carregarLote()]); renderSaldos(); render(); return true;
   }
+  $("tHist").addEventListener("click", async (e) => {
+    const id = e.target.dataset.deltr; if (!id) return;
+    if (!confirm("Excluir esta transferência? Ela deixa de ser considerada no cálculo.")) return;
+    const { error } = await sb.from("transferencias").delete().eq("id", +id);
+    if (error) { alert("Não foi possível excluir: " + error.message); return; }
+    await Promise.all([carregarSaldos(), carregarLote()]); renderSaldos(); render();
+  });
   $("sugs").addEventListener("click", (e) => { const i = e.target.dataset.reg; if (i === undefined) return; const t = sugList[i]; e.target.disabled = true; registrar(t.de, t.para, parse($("sugs").querySelector(`input[data-i="${i}"]`).value)); });
   function renderHist() {
     if (!TRANS.length) { $("tHist").innerHTML = `<tbody><tr><td class="mute">Nenhuma transferência registrada neste lote.</td></tr></tbody>`; return; }
-    $("tHist").innerHTML = `<thead><tr><th>Quando</th><th>De</th><th>Para</th><th>Valor</th><th>Quem</th><th>Obs.</th></tr></thead><tbody>` +
-      TRANS.map((t) => `<tr><td>${when(t.feito_em)}</td><td class="l">${esc(short(t.de_empresa) + " · " + t.de_banco)}</td><td class="l">${esc(short(t.para_empresa) + " · " + t.para_banco)}${t.de_empresa !== t.para_empresa ? ' <span class="tag hot">DIV ENTRE UND</span>' : ""}</td><td>${fmt(t.valor)}</td><td class="l">${esc(nm(t.feito_por) || "–")}</td><td class="wrapcell">${esc(t.observacao)}</td></tr>`).join("") + `</tbody>`;
+    const noSaldo = (t) => [[t.de_empresa, t.de_banco], [t.para_empresa, t.para_banco]].every(([e, b]) => (SMETA[e]?.[b]?.atualizado_em || "") >= t.feito_em);
+    const podeApagar = (t) => ctx.perfil.admin || t.feito_por === ctx.user.id || (edit(t.de_empresa) && edit(t.para_empresa));
+    $("tHist").innerHTML = `<thead><tr><th>Quando</th><th>De</th><th>Para</th><th>Valor</th><th>Quem</th><th>Obs.</th><th class="l">No cálculo</th><th></th></tr></thead><tbody>` +
+      TRANS.map((t) => `<tr><td>${when(t.feito_em)}</td><td class="l">${esc(short(t.de_empresa) + " · " + t.de_banco)}</td><td class="l">${esc(short(t.para_empresa) + " · " + t.para_banco)}${t.de_empresa !== t.para_empresa ? ' <span class="tag hot">DIV ENTRE UND</span>' : ""}</td><td>${fmt(t.valor)}</td><td class="l">${esc(nm(t.feito_por) || "–")}</td><td class="wrapcell">${esc(t.observacao)}</td>
+        <td class="l">${noSaldo(t) ? '<span class="tag ok" title="Os saldos das duas contas foram informados depois da transferência">já está nos saldos informados</span>' : '<span class="tag warn" title="Descontada da origem e somada no destino até alguém informar os saldos de novo">ajustada no cálculo</span>'}</td>
+        <td>${podeApagar(t) ? `<button type="button" class="link" data-deltr="${t.id}">excluir</button>` : ""}</td></tr>`).join("") + `</tbody>`;
   }
 
   /* ---------- saldos ---------- */
@@ -289,7 +300,8 @@ export async function telaPagamentos(main) {
     const cell = (k, b) => {
       if (b === "Caixa interno") return `<td><input value="${fmt(sal(k, b))}" disabled title="${esc(cxTip(k))}" aria-label="Caixa interno ${esc(k)}"></td>`;
       const has = S[k] && b in S[k];
-      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}></td>`;
+      const aj = ajusteTransf(k, b);
+      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}</td>`;
     };
     $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map((b) => `<th>${b}</th>`).join("")}<th>Limite</th><th>Total</th></tr></thead><tbody>` +
       EMPV.map(([k, n]) => `<tr><td>${esc(short(k))}</td>${BCO.map((b) => cell(k, b)).join("")}<td><input inputmode="decimal" data-e="${k}" data-l="1" value="${k in LIM ? fmt(lim(k)) : ""}" placeholder="0,00" aria-label="${esc(n)} limite" ${ctx.perfil.admin ? "" : "disabled title='Só a administradora altera limites'"}></td><td class="${salTot(k) < 0 ? "neg" : ""}"><b>${fmt(salTot(k))}</b></td></tr>`).join("") + `</tbody>`;

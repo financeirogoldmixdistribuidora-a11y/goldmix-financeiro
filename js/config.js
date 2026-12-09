@@ -8,5 +8,5 @@ export const BCO = ["Itaú", "Bradesco", "Inter", "Caixa interno"];
 export const CARD = { AM: "CT AM 7422", C2: "CT ELO 7125", CB: "CT ANT 6979", CI: "CT INTER 9301", CM: "CT ANT MARCELO", CR: "CT VISA 7287" }; // nomes iguais ao cadastro de Documentos do Volpe
 export const PESSOAL = "DESPESA COM PESSOAL";
 export const IMP = ["DESPESAS TRIBUTARIAS", "IMPOSTO SOBRE LUCRO"];
-export const MODULOS = [["pagamentos", "Pagamentos do dia"], ["contas", "Contas a pagar"], ["fluxo", "Fluxo de caixa"], ["endiv", "Endividamento"], ["fechamento", "Fechamento"], ["dre", "DRE"], ["atendimento", "Atendimento (lab)"], ["cobranca", "Cobrança (lab)"], ["sugestoes", "Sugestões"]];
+export const MODULOS = [["pagamentos", "Pagamentos do dia"], ["contas", "Contas a pagar"], ["fluxo", "Fluxo de caixa"], ["endiv", "Endividamento"], ["fechamento", "Fechamento"], ["dre", "DRE"], ["atendimento", "Atendimento (lab)"], ["cobranca", "Cobrança (lab)"], ["comentarios", "Comentários (executar pedidos dos diretores)"], ["sugestoes", "Sugestões"]];
 // Toda página nova precisa de um módulo próprio aqui (e em supabase/: insert into modulos + regras de leitura).
