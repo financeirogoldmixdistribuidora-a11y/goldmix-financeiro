@@ -61,7 +61,7 @@ function unidadeCC(cc, emp) {
 export async function telaDre(main) {
   const EMPV = empresasVisiveis("dre");
   const hoje = ymd(new Date()), anoAtual = +hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
-  let ano = anoAtual, sel = new Set(EMPV.map((e) => e[0])), modo = "v", abertos = new Set(), DADOS = null, carregado = {};
+  let ano = anoAtual, sel = new Set(EMPV.map((e) => e[0])), modo = "v", abertos = new Set(), DADOS = null, DANT = null, carregado = {};
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
@@ -69,7 +69,7 @@ export async function telaDre(main) {
     <div class="filters noprint">
       <label class="mute">Ano<br><select id="rAno">${[anoAtual, anoAtual - 1].map((a) => `<option value="${a}">${a}</option>`).join("")}</select></label>
       <div><div class="mute">Unidades</div><div class="unids" id="rEmp" role="group" aria-label="Unidades">${EMPV.map((e) => `<label class="chip chk3"><input type="checkbox" value="${e[0]}" checked> ${esc(short(e[0]))}</label>`).join("")}</div></div>
-      <div><div class="mute">Mostrar</div><div class="seg3" role="group" aria-label="O que mostrar" id="rModo"><button data-m="v" aria-pressed="true">Valores</button><button data-m="av" aria-pressed="false">% da receita</button><button data-m="ah" aria-pressed="false">Var. mês anterior</button></div></div>
+      <div><div class="mute">Mostrar</div><div class="seg3" role="group" aria-label="O que mostrar" id="rModo"><button data-m="v" aria-pressed="true">Valores</button><button data-m="av" aria-pressed="false">% da receita</button><button data-m="ah" aria-pressed="false">Var. mês anterior</button><button data-m="aa" aria-pressed="false">Var. ano anterior</button></div></div>
       <div><div class="mute">&nbsp;</div><button id="rAbrir" type="button">Abrir todos os grupos</button></div>
       <div><div class="mute">&nbsp;</div><button id="rPrint" type="button">Imprimir / PDF</button></div>
     </div></div>
@@ -162,7 +162,11 @@ export async function telaDre(main) {
     const D = DADOS, E = EMPV.map((e) => e[0]).filter((k) => sel.has(k));
     const meses = []; for (let i = 1; i <= 12; i++) { const m = `${ano}-${String(i).padStart(2, "0")}`; if (m <= mesAtual) meses.push(m); }
     const todos = [`${ano - 1}-12`, ...meses];
-    const { L, v, extras } = matriz(D, E, todos);
+    // dados do ano anterior (para "Var. ano anterior"): junta os dois anos numa matriz só
+    const mesesAnt = meses.map((m) => `${ano - 1}${m.slice(4)}`);
+    const temAnt = !!DANT;
+    const Dj = temAnt ? { T: [...DANT.T, ...D.T.filter((t) => t.m >= `${ano}-01`)], V: [...DANT.V, ...D.V.filter((r) => r.m >= `${ano}-01`)] } : D;
+    const { L, v, extras } = matriz(Dj, E, temAnt ? [...new Set([...mesesAnt, ...todos])] : todos);
     const tot = (k) => meses.reduce((a, m) => a + (k(m) || 0), 0);
     const parcial = meses.includes(mesAtual);
     $("rSub").textContent = `${ano} · ${E.length === EMPV.length ? "todas as unidades" : E.length ? E.map(short).join(" + ") : "nenhuma unidade marcada"} · ${D.competencia ? "competência (mês de emissão)" : "regime de caixa (provisório)"}`;
@@ -171,7 +175,9 @@ export async function telaDre(main) {
     const rec = tot((m) => L.REC[m]), lb = tot((m) => L.LB[m]), op = tot((m) => L.OP[m]), lq = tot((m) => L.LIQ[m]);
     const k = (id, val, sub) => { $(id).textContent = (val < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(val)).toLocaleString("pt-BR"); $(id).className = "num" + (id === "kRec" ? "" : val < 0 ? " neg" : " pos"); $(id + "S").textContent = sub; };
     k("kRec", rec, `${meses.length} ${meses.length === 1 ? "mês" : "meses"}${parcial ? " (o atual parcial)" : ""}`);
-    k("kLb", lb, `margem ${pct(lb / rec)}`); k("kOp", op, `margem ${pct(op / rec)}`); k("kLiq", lq, `margem ${pct(lq / rec)}`);
+    const tA = (k2) => mesesAnt.reduce((a, m) => a + (L[k2][m] || 0), 0), vs = (x, k2) => { const a = tA(k2); return temAnt && a ? ` · ${ano - 1}: ${x - a >= 0 ? "+" : ""}${pct((x - a) / Math.abs(a))}` : ""; };
+    $("kRecS").textContent += vs(rec, "REC");
+    k("kLb", lb, `margem ${pct(lb / rec)}${vs(lb, "LB")}`); k("kOp", op, `margem ${pct(op / rec)}${vs(op, "OP")}`); k("kLiq", lq, `margem ${pct(lq / rec)}${vs(lq, "LIQ")}`);
     const av = [];
     if (!D.competencia) av.push("a data de emissão dos títulos ainda não chegou da sincronização: por enquanto as despesas estão pelo mês de pagamento");
     if (!D.temCmv) av.push("o custo das vendas (CMV) ainda não chegou da sincronização: CMV aparece zerado");
@@ -181,18 +187,26 @@ export async function telaDre(main) {
     const cel = (serie, m, i, opts = {}) => {
       const x = serie(m);
       if (modo === "av") { const r = L.REC[m]; return opts.rec ? "100%" : r ? pct(x / r) : ""; }
+      if (modo === "aa") { const ant = serie(`${ano - 1}${m.slice(4)}`); return varCel(x, ant, opts); }
       if (modo === "ah") { const ant = serie(todos[todos.indexOf(m) - 1]); if (!ant || Math.abs(ant) < 1) return ""; const d = x / ant - 1; const bom = opts.rec || opts.res ? d >= 0 : d <= 0; return `<span class="${bom ? "pos" : "neg"}">${d > 0 ? "+" : ""}${pct(d)}</span>`; }
       return n0(x);
     };
+    function varCel(x, ant, opts) {
+      if (!temAnt || !ant || Math.abs(ant) < 1) return "";
+      // receita e resultados: variação do valor; despesas: variação do tamanho da despesa (+ = gastou mais)
+      const r = opts.rec || opts.res, d = r ? (x - ant) / Math.abs(ant) : Math.abs(x) / Math.abs(ant) - 1, bom = r ? d >= 0 : d <= 0;
+      return `<span class="${bom ? "pos" : "neg"}" title="${esc(ano - 1 + ": " + n0(ant))}">${d > 0 ? "+" : ""}${pct(d)}</span>`;
+    }
     const celTot = (serie, opts = {}) => {
+      if (modo === "aa") return varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts);
       const x = tot(serie);
       if (modo === "av") return opts.rec ? "100%" : rec ? pct(x / rec) : "";
       if (modo === "ah") return "";
       return n0(x);
     };
-    let h = `<thead><tr><th class="l">${modo === "av" ? "% da receita" : modo === "ah" ? "Variação vs mês anterior" : "R$"}</th>${meses.map((m) => `<th>${MES3[+m.slice(5) - 1]}${m === mesAtual ? "*" : ""}</th>`).join("")}<th>Total ${ano}</th>${modo === "v" ? "<th>% receita</th>" : ""}</tr></thead><tbody>`;
+    let h = `<thead><tr><th class="l">${modo === "av" ? "% da receita" : modo === "ah" ? "Variação vs mês anterior" : modo === "aa" ? `Variação vs mesmo mês de ${ano - 1}` : "R$"}</th>${meses.map((m) => `<th>${MES3[+m.slice(5) - 1]}${m === mesAtual ? "*" : ""}</th>`).join("")}<th>Total ${ano}</th>${modo === "v" ? `<th>% receita</th><th>${ano - 1} (mesmos meses)</th><th>Var.</th>` : ""}</tr></thead><tbody>`;
     const linha = (cls, nome, serie, opts = {}) => {
-      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td>` : ""}</tr>`;
+      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td><td class="mute">${temAnt ? n0(mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0)) : ""}</td><td>${varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts)}</td>` : ""}</tr>`;
     };
     const grupo = (g, sinal = -1) => {
       const temAlgo = todos.some((m) => v("G" + g.cod, m));
@@ -201,7 +215,7 @@ export async function telaDre(main) {
       if (abertos.has(g.cod)) {
         for (const i of g.itens) if (todos.some((m) => v("I" + i.cod, m))) linha("ri", i.nome, (m) => sinal * v("I" + i.cod, m));
         for (const [ik, nome] of Object.entries(extras[g.cod] || {})) linha("ri", nome + " (fora da estrutura)", (m) => sinal * v("I" + ik, m));
-        if (!temAlgo) h += `<tr class="ri"><td class="l mute" colspan="${meses.length + 3}">Nenhum pagamento neste grupo.</td></tr>`;
+        if (!temAlgo) h += `<tr class="ri"><td class="l mute" colspan="${meses.length + 5}">Nenhum pagamento neste grupo.</td></tr>`;
       }
     };
     linha("rt", "Receita com vendas", (m) => L.REC[m], { rec: true });
@@ -210,7 +224,7 @@ export async function telaDre(main) {
     linha("rl", "= Receita líquida", (m) => L.RL[m], { res: true });
     linha("rg", "(−) CMV – custo das vendas", (m) => L.CMV[m]);
     linha("rl", "= Lucro bruto", (m) => L.LB[m], { res: true });
-    h += `<tr class="rsec"><td class="l" colspan="${meses.length + (modo === "v" ? 3 : 2)}">Despesas</td></tr>`;
+    h += `<tr class="rsec"><td class="l" colspan="${meses.length + (modo === "v" ? 5 : 2)}">Despesas</td></tr>`;
     for (const g of DESPESAS) grupo(g);
     if (todos.some((m) => v("G999", m))) grupo({ cod: "999", nome: "Outros segmentos", itens: [] });
     linha("rl", "Total de despesas", (m) => L.DESP[m]);
@@ -223,7 +237,7 @@ export async function telaDre(main) {
 
   async function atualizar() {
     $("rBase").textContent = "Carregando…";
-    try { DADOS = await carregar(ano); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
+    try { [DADOS, DANT] = await Promise.all([carregar(ano), ano - 1 >= 2025 ? carregar(ano - 1) : Promise.resolve(null)]); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
     if (main.isConnected) render();
   }
   $("rAno").onchange = (e) => { ano = +e.target.value; atualizar(); };
