@@ -50,6 +50,14 @@ function classificar(t) {
   return { g, i: g + ":" + (semAc(t.sg) || "OUTROS") }; // segmento que não está na estrutura: aparece pelo nome dentro do grupo
 }
 
+// unidade da despesa = CENTRO DE CUSTO do rateio (como no BI: LAB e L-* = LAB); sem centro de custo, a empresa que lançou
+function unidadeCC(cc, emp) {
+  const c = String(cc || "").trim().toUpperCase();
+  if (c === "LAB" || c.startsWith("L-")) return "LAB";
+  if (["FOR", "BEL", "NAT"].includes(c)) return c;
+  return emp;
+}
+
 export async function telaDre(main) {
   const EMPV = empresasVisiveis("dre");
   const hoje = ymd(new Date()), anoAtual = +hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
@@ -90,7 +98,7 @@ export async function telaDre(main) {
   async function carregar(a) {
     if (carregado[a]) return carregado[a];
     const ini = `${a - 1}-12-01`, fim = `${a}-12-31`; // dezembro anterior para a variação de janeiro
-    const COLS = "vencimento,emissao,empresa,seg_pai,segmento,seg_cod,referencia,fornecedor,valor";
+    const COLS = "vencimento,emissao,empresa,centro_custo,seg_pai,segmento,seg_cod,referencia,fornecedor,valor";
     // competência = mês de EMISSÃO do título (pago ou em aberto). Até a sincronização trazer a emissão, usa o pagamento.
     const { count: comEmissao } = await sb.from("titulos_pagos").select("rateio_id", { count: "exact", head: true }).not("emissao", "is", null);
     const competencia = (comEmissao || 0) > 0;
@@ -109,7 +117,7 @@ export async function telaDre(main) {
     for (const r of [...p.map((x) => ({ ...x, pago: true })), ...ab]) {
       if (ehIntercompany(r.referencia)) continue;
       const ref = competencia ? r.emissao : r.pagamento;
-      const t = { m: ref.slice(0, 7), e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +((competencia ? r.valor : r.valor_pago) || 0), aberto: !r.pago };
+      const t = { m: ref.slice(0, 7), e: unidadeCC(r.centro_custo, r.empresa), s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +((competencia ? r.valor : r.valor_pago) || 0), aberto: !r.pago };
       Object.assign(t, classificar(t)); t.nomeSeg = r.segmento || "Sem segmento";
       const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
       if (EXCLUIDOS.has(t.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(t.g)) { fora += t.x; continue; }
@@ -167,7 +175,7 @@ export async function telaDre(main) {
     const av = [];
     if (!D.competencia) av.push("a data de emissão dos títulos ainda não chegou da sincronização: por enquanto as despesas estão pelo mês de pagamento");
     if (!D.temCmv) av.push("o custo das vendas (CMV) ainda não chegou da sincronização: CMV aparece zerado");
-    $("rBase").innerHTML = `Receita = vendas do Volpe sem transferência entre unidades e sem garantia (venda direta/galpão/devolução do LAB contam para Fortaleza) · CMV = custo médio × quantidade vendida${D.cmvEst ? " (Belém, Natal e LAB pelo custo médio de Fortaleza do mesmo produto)" : ""} · despesas pelo <b>mês de emissão</b> (pagas e em aberto${D.emAberto ? `; ${Math.round(D.emAberto).toLocaleString("pt-BR")} em aberto` : ""}), valor sem juros, pelo segmento do rateio · sem intercompany · fora da DRE (como no BI): principal de empréstimos, investimentos, melhorias, imobilizado, compras de mercadoria/insumos, DL/ADL e receitas lançadas no contas a pagar · provisão especial emitida até set/2026 entra como pró-labore${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
+    $("rBase").innerHTML = `Receita = vendas do Volpe sem transferência entre unidades e sem garantia (venda direta/galpão/devolução do LAB contam para Fortaleza) · CMV = custo médio × quantidade vendida${D.cmvEst ? " (Belém, Natal e LAB pelo custo médio de Fortaleza do mesmo produto)" : ""} · despesas pelo <b>mês de emissão</b> (pagas e em aberto${D.emAberto ? `; ${Math.round(D.emAberto).toLocaleString("pt-BR")} em aberto` : ""}), valor sem juros, pelo segmento e pelo <b>centro de custo</b> do rateio (despesas rateadas entre unidades vão para a unidade do centro de custo) · sem intercompany · fora da DRE (como no BI): principal de empréstimos, investimentos, melhorias, imobilizado, compras de mercadoria/insumos, DL/ADL e receitas lançadas no contas a pagar · provisão especial emitida até set/2026 entra como pró-labore${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
 
     // célula conforme o modo
     const cel = (serie, m, i, opts = {}) => {
