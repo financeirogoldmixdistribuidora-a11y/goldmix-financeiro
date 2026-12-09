@@ -235,3 +235,30 @@ tr.marc td{background:#eef7f0}
 table.cxd{width:100%}table.cxd td{padding:7px 8px;font-size:14px;white-space:normal}table.cxd td:not(:first-child),table.cxd th:not(:first-child){text-align:right;white-space:nowrap}
 table.cxd tr.qres td{background:var(--soft)}table.cxd tr.qtot td{border-top:2px solid var(--line)}
 @media print{.cxdre{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}}
+/* ordenar tabelas */
+thead th{cursor:pointer;user-select:none}table.nosort thead th{cursor:default}
+thead th[data-ord="asc"]::after{content:" ▲";font-size:10px}thead th[data-ord="desc"]::after{content:" ▼";font-size:10px}
+/* contas a pagar: colunas de texto mais estreitas para o valor aparecer */
+#tLista td.wrapcell{min-width:140px;max-width:230px}#tLista td:nth-child(8){max-width:170px;white-space:normal}
+/* atendimento */
+.kpi6{grid-template-columns:repeat(6,minmax(0,1fr))}@media(max-width:1100px){.kpi6{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.cx{display:inline-block;min-width:52px;padding:3px 8px;border-radius:6px;font-weight:700;text-align:center}
+tr.pedrow:hover td{background:#f4f5fb}
+.ficha{background:#000064;color:#fff;border-radius:14px;padding:18px 20px;font:14px/1.45 Inter,sans-serif;max-width:520px}
+.ficha .fl{margin:4px 0;display:flex;gap:6px;flex-wrap:wrap}.ficha .fk{color:#ff8a66}.ficha .fr{margin-left:auto}
+.ficha table.fit{width:100%;margin-top:12px;border-collapse:collapse}.ficha table.fit th{color:#ff8a66;font-weight:500;border-bottom:1px solid #4b4fa8;padding:4px 2px;font-size:13px}
+.ficha table.fit td{color:#fff;border-bottom:1px solid #2c2f8a;padding:6px 2px;font-size:13px}.ficha .fmarca{margin-top:12px;font-size:11px;color:#9fa3e0;text-align:right}
+/* cobrança */
+.cobr{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2.4fr);gap:16px}@media(max-width:1000px){.cobr{grid-template-columns:minmax(0,1fr)}}
+tr.otrow.sel td{background:#eceefa}
+.rel{color:#111}.relcab{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000064;padding-bottom:10px;margin-bottom:12px}
+.relmarca{font:800 26px/1 "Space Grotesk",Inter,sans-serif;color:#f14925;letter-spacing:1px}.reltit{font:700 20px/1.2 "Space Grotesk",Inter,sans-serif;color:#000064}.rellogo{height:40px}
+.relinfo{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:12px}
+table.reltab{width:100%}table.reltab td,table.reltab th{padding:5px 8px;font-size:13px}table.reltab tr.relped td{background:#eceefa;border-top:1px solid #c9cbef}
+.pbreak{break-after:page;height:0}
+#printArea{display:none}
+@page retrato{size:A4 portrait;margin:12mm}
+@media print{body.soRel>*:not(#printArea){display:none!important}body.soRel #printArea{display:block;page:retrato}body.soRel{zoom:1;background:#fff}}
+#aTab td,#aTab th{padding:6px 7px;font-size:13px}#aTab td.wrapcell{min-width:150px;max-width:240px}
+.kpi6 .num{font-size:clamp(20px,2.1vw,30px)}
+#relatorio{overflow-x:auto}.cobr{grid-template-columns:minmax(330px,1fr) minmax(0,2.2fr)}#cOticas td,#cOticas th{font-size:13px;padding:6px 6px}

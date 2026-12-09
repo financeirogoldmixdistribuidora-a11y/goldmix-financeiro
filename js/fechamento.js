@@ -108,7 +108,7 @@ export async function telaFechamento(main) {
 
 <section class="band"><div class="wrap grid2e fgrid">
   <div class="card"><h2>Resumo do período</h2><div id="fRes" class="resumo"></div></div>
-  <div class="card"><h2>Como terminou</h2><div class="mute" id="fQt"></div><div class="scroll" style="margin-top:8px"><table id="fQuadro" class="comp"></table></div>
+  <div class="card"><h2>Como terminou</h2><div class="mute" id="fQt"></div><div class="scroll" style="margin-top:8px"><table id="fQuadro" class="comp nosort"></table></div>
     <div class="mute" style="margin-top:8px;font-size:12px">Cores do % pelas metas: <span class="tag ok">dentro da meta</span><span class="tag warn">entre ideal e máximo</span><span class="tag hot">acima do máximo</span> · Variação: verde = melhorou, laranja = piorou.</div></div>
 </div></section>
 
@@ -119,9 +119,9 @@ export async function telaFechamento(main) {
 
 <section class="band" style="padding-top:0" id="fDreSec"><div class="wrap cxdre">
   <div class="card"><h2>Caixa × DRE</h2><div class="mute" style="font-size:13px">O caixa mostra o que entrou e saiu no período; a DRE mostra o resultado do período (despesas pelo mês de emissão, CMV pelo custo das vendas).</div>
-    <div class="scroll" style="margin-top:8px"><table id="fCxDre" class="cxd"></table></div><div id="fDreRes" class="resumo" style="margin-top:10px"></div></div>
+    <div class="scroll" style="margin-top:8px"><table id="fCxDre" class="cxd nosort"></table></div><div id="fDreRes" class="resumo" style="margin-top:10px"></div></div>
   <div class="card"><h2>Do resultado da DRE à sobra de caixa</h2><div class="mute" style="font-size:13px">Por que o caixa e a DRE são diferentes no período.</div>
-    <div class="scroll" style="margin-top:8px"><table id="fPonte" class="cxd"></table></div></div>
+    <div class="scroll" style="margin-top:8px"><table id="fPonte" class="cxd nosort"></table></div></div>
 </div></section>
 
 <section class="band brk" style="padding-top:0"><div class="wrap card">

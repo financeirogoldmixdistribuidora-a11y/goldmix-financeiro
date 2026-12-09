@@ -9,6 +9,8 @@ import { telaSugestoes } from "./sugestoes.js";
 import { telaEndiv } from "./endiv.js";
 import { telaFechamento } from "./fechamento.js";
 import { telaDre } from "./dre.js";
+import { telaAtendimento } from "./atendimento.js";
+import { telaCobranca } from "./cobranca.js";
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 export const ctx = { user: null, perfil: null, perms: [] };
@@ -74,6 +76,8 @@ function casca(atual) {
   if (podeVer("endiv")) links.push(["endiv", "Endividamento", "M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"]);
   if (podeVer("fechamento")) links.push(["fechamento", "Fechamento", "M9 3h6v4H9zM5 5h4M15 5h4v16H5V5M9 12h6M9 16h4"]);
   if (podeVer("dre")) links.push(["dre", "DRE", "M4 4h16v16H4zM4 9h16M9 9v11"]);
+  if (podeVer("atendimento")) links.push(["atendimento", "Atendimento (lab)", "M4 13a8 8 0 0 1 16 0M4 13v3a2 2 0 0 0 2 2h1v-6H6M20 13v3a2 2 0 0 1-2 2h-1v-6h1"]);
+  if (podeVer("cobranca")) links.push(["cobranca", "Cobrança (lab)", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6"]);
   if (podeVer("sugestoes")) links.push(["sugestoes", "Sugestões", "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -97,8 +101,8 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), sugestoes: podeVer("sugestoes"), admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "sugestoes", "admin"].find((k) => ok[k]) || "";
+  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), sugestoes: podeVer("sugestoes"), admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "sugestoes", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   if (r === "pagamentos") telaPagamentos(main);
@@ -108,6 +112,8 @@ function rota() {
   else if (r === "endiv") telaEndiv(main);
   else if (r === "fechamento") telaFechamento(main);
   else if (r === "dre") telaDre(main);
+  else if (r === "atendimento") telaAtendimento(main);
+  else if (r === "cobranca") telaCobranca(main);
   else telaFluxo(main);
 }
 
@@ -125,5 +131,45 @@ async function iniciar() {
 }
 
 window.addEventListener("hashchange", rota);
+
+/* ---------- ordenar qualquer tabela clicando no título da coluna ---------- */
+// Linhas de detalhe (cartão aberto, itens) acompanham a linha "mãe". Tabelas com class="nosort" ficam de fora.
+const ORDEM = {}; // id da tabela -> [coluna, direção]
+function valorCel(td) {
+  const t = (td?.innerText || "").trim();
+  let m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) return +(m[3] + m[2] + m[1]);
+  const n = t.replace(/R\$|\s|%|\+/g, "").replace(/[−–]/g, "-").replace(/\./g, "").replace(",", ".");
+  if (/^-?\d+(\.\d+)?$/.test(n)) return parseFloat(n);
+  return t.toLowerCase();
+}
+function ordenar(table, col, dir) {
+  const tb = table.tBodies[0]; if (!tb) return;
+  const blocos = []; let atual = null;
+  for (const tr of [...tb.rows]) {
+    const filho = tr.classList.contains("subcard") || tr.classList.contains("ri") || (tr.cells.length === 1 && tr.cells[0].colSpan > 1 && atual);
+    if (filho && atual) atual.push(tr); else blocos.push((atual = [tr]));
+  }
+  blocos.sort((a, b) => { const x = valorCel(a[0].cells[col]), y = valorCel(b[0].cells[col]); return (typeof x === typeof y ? (x > y ? 1 : x < y ? -1 : 0) : typeof x === "number" ? -1 : 1) * dir; });
+  for (const b of blocos) for (const tr of b) tb.appendChild(tr);
+  const ths = table.tHead.rows[table.tHead.rows.length - 1].cells;
+  for (let i = 0; i < ths.length; i++) { ths[i].dataset.ord = i === col ? (dir > 0 ? "asc" : "desc") : ""; ths[i].setAttribute("aria-sort", i === col ? (dir > 0 ? "ascending" : "descending") : "none"); }
+}
+document.addEventListener("click", (e) => {
+  const th = e.target.closest("thead th"); if (!th || e.target.closest("button,input,select,a")) return;
+  const table = th.closest("table"); if (!table || table.classList.contains("nosort") || !table.tBodies[0] || table.tBodies[0].rows.length < 2) return;
+  const row = th.parentElement; if (row !== table.tHead.rows[table.tHead.rows.length - 1]) return;
+  const col = [...row.cells].indexOf(th), key = table.id || null;
+  const dir = th.dataset.ord === "desc" ? 1 : th.dataset.ord === "asc" ? -1 : (valorCel(table.tBodies[0].rows[0].cells[col]) === "" || typeof valorCel(table.tBodies[0].rows[0].cells[col]) === "number" ? -1 : 1);
+  ordenar(table, col, dir); if (key) ORDEM[key] = [col, dir];
+});
+// quando a página redesenha a tabela, mantém a ordem escolhida
+new MutationObserver(() => {
+  for (const [id, [col, dir]] of Object.entries(ORDEM)) {
+    const t = document.getElementById(id);
+    if (!t || !t.tHead || !t.tHead.rows.length) continue;
+    const ths = t.tHead.rows[t.tHead.rows.length - 1].cells;
+    if (ths[col] && !ths[col].dataset.ord) ordenar(t, col, dir);
+  }
+}).observe(document.body, { childList: true, subtree: true });
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { ctx.perfil = null; telaLogin(); } });
 iniciar();

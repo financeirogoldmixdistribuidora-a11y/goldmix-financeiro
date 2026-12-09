@@ -107,11 +107,11 @@ export async function telaDre(main) {
 <section class="band" style="padding-bottom:0"><div class="wrap card">
   <div class="ahead"><h2>Metas sobre as vendas</h2><label class="mute">Período <select id="rPer"></select></label></div>
   <div class="mute" style="font-size:13px">Parâmetros definidos pela Diretoria (% sobre a receita bruta). <span class="tag ok">meta atingida</span><span class="tag mp">muito próximo da meta</span><span class="tag warn">faixa de atenção</span><span class="tag hot">fora do limite</span></div>
-  <div class="scroll" style="margin-top:8px"><table id="rMetas"></table></div>
+  <div class="scroll" style="margin-top:8px"><table id="rMetas" class="nosort"></table></div>
 </div></section>
 <section class="band"><div class="wrap card">
   <div class="mute noprint" style="margin-bottom:8px">Clique num grupo para abrir os segmentos. Valores em R$; despesas com sinal negativo.</div>
-  <div class="scroll"><table id="rTab" class="dre"></table></div>
+  <div class="scroll"><table id="rTab" class="dre nosort"></table></div>
 </div></section>`;
 
   async function pagina(tab, cols, filtro) {

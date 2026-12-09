@@ -71,7 +71,7 @@ export async function telaCobranca(main) {
         <div><span class="mute">Período</span><br><b>${dmy(ini)} a ${dmy(fim)}</b></div>
         <div><span class="mute">Pedidos</span><br><b>${R.length}</b></div><div><span class="mute">Valor total</span><br><b>${brl(total)}</b></div></div>
       ${filtro ? `<div class="mute" style="font-size:12px;margin:-4px 0 8px">Filtro: ${esc(filtro)}</div>` : ""}
-      <table class="reltab"><thead><tr><th class="l">Pedido / OS / paciente</th><th class="l">Produto</th><th>Qtd.</th><th>Unitário</th><th>Total item</th><th>Total pedido</th></tr></thead><tbody>${
+      <table class="reltab nosort"><thead><tr><th class="l">Pedido / OS / paciente</th><th class="l">Produto</th><th>Qtd.</th><th>Unitário</th><th>Total item</th><th>Total pedido</th></tr></thead><tbody>${
         R.map((r) => { const it = (ITENS[r.nr] || []).filter((i) => !(/^SEM /i.test(i.produto || "") && !+i.total));
           const cab = `<tr class="relped"><td class="l" colspan="5"><b>${r.nr}</b> · ${dmy(r.dt_pedido)}${r.os_otica ? ` · OS ${esc(r.os_otica)}` : ""} · ${esc(r.paciente || "")} <span class="mute">· ${esc(r.sit.toLowerCase())}</span></td><td><b>${fmt(+r.valor || 0)}</b></td></tr>`;
           return cab + (it.length ? it.map((i) => `<tr><td></td><td class="l">${esc(i.produto || "")}</td><td>${(+i.qtd).toLocaleString("pt-BR")}</td><td>${fmt(+i.unit)}</td><td>${fmt(+i.total)}</td><td></td></tr>`).join("") : "");

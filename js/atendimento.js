@@ -93,7 +93,7 @@ export async function telaAtendimento(main) {
       <div class="fl"><span class="fk">Paciente:</span> <b>${esc(r.paciente || "—")}</b></div>
       <div class="fl"><span class="fk">Médico:</span> <b>${esc(r.medico || "—")}</b></div>
       <div class="fl"><span class="fk">Situação:</span> <b>${esc(r.status || "")}${r.etapa && r.status !== "Pronto" && r.status !== "Entregue" ? " · " + esc(r.etapa) : ""}</b>${r.prazo ? `<span class="fr"><span class="fk">Prazo:</span> <b>${dmy(r.prazo)}</b></span>` : ""}</div>
-      <table class="fit"><thead><tr><th class="l">Lente / bloco</th><th>Qtde</th></tr></thead><tbody>${itens.length ? itens.map((i) => `<tr><td class="l">${esc(i.produto)}</td><td>${(+i.qtd).toLocaleString("pt-BR")}</td></tr>`).join("") : '<tr><td class="l" colspan="2">Itens ainda não carregados</td></tr>'}</tbody></table>
+      <table class="fit nosort"><thead><tr><th class="l">Lente / bloco</th><th>Qtde</th></tr></thead><tbody>${itens.length ? itens.map((i) => `<tr><td class="l">${esc(i.produto)}</td><td>${(+i.qtd).toLocaleString("pt-BR")}</td></tr>`).join("") : '<tr><td class="l" colspan="2">Itens ainda não carregados</td></tr>'}</tbody></table>
       <div class="fmarca">NEXT LAB · Goldmix</div></div>`;
   }
   async function imagem() {
