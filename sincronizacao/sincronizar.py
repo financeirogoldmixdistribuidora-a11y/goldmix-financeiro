@@ -101,6 +101,59 @@ def gravar_pagos(rows, completa):
         api('DELETE', 'titulos_pagos?sincronizado_em=lt.' + urllib.parse.quote(ts))
 
 # ---------- gravação só do que mudou ----------
+LAB_EMP = {'5': 'NAT', '7': 'LAB'}
+def coleta_lab(dias):
+    out = []
+    for r in volpe(ler_sql('lab_pedidos.sql').replace('{DIAS}', str(dias))):
+        e = LAB_EMP.get(str(r['emp']).strip())
+        if not e: continue
+        out.append({'nr': int(r['nr']), 'empresa': e, 'tipo': r['tipo'], 'cliente': r['cli'], 'otica': cl(r['otica']), 'os_otica': cl(r['os_otica']),
+                    'paciente': cl(r['paciente']), 'medico': cl(r['medico']), 'dt_pedido': r['dt_pedido'], 'entrada': cl(r['entrada']), 'prazo': cl(r['prazo']),
+                    'caixa': cl(r['caixa']), 'cor_caixa': cl(r['cor_caixa']), 'valor': round(float(r['valor'] or 0), 2), 'pgto': r['pgto'], 'etapa': cl(r['etapa']),
+                    'local': r['local'], 'status': r['status'], 'entregue_em': cl(r['entregue_em']), 'sit_prazo': r['sit_prazo'], 'etapa_op': cl(r['etapa_op']),
+                    'atend': bool(r['atend']), 'cobr': bool(r['cobr'])})
+    return out
+
+def gravar_lab(rows, st, completa):
+    """Grava só os pedidos que mudaram (hash por pedido); na carga completa apaga os que saíram da janela."""
+    hs = st.setdefault('lab_h', {}); ts = agora(); mud = []
+    for r in rows:
+        h = hsh(r)[:12]
+        if completa or hs.get(str(r['nr'])) != h: mud.append(dict(r, sincronizado_em=ts)); hs[str(r['nr'])] = h
+    for i in range(0, len(mud), 500): api('POST', 'pedidos_lab?on_conflict=nr', mud[i:i+500], 'resolution=merge-duplicates')
+    if completa:
+        api('DELETE', 'pedidos_lab?sincronizado_em=lt.' + urllib.parse.quote(ts))
+        vivos = {str(r['nr']) for r in rows}
+        for k in [k for k in hs if k not in vivos]: del hs[k]
+    return len(mud)
+
+def coleta_lab_itens(dias):
+    return [{'item': int(r['item']), 'nr': int(r['nr']), 'produto': cl(r['produto']), 'qtd': float(r['qtd'] or 0),
+             'unit': round(float(r['unit'] or 0), 4), 'total': round(float(r['total'] or 0), 2)}
+            for r in volpe(ler_sql('lab_itens.sql').replace('{DIAS}', str(dias))) if r['nr'] is not None]
+
+def rodar_lab(completa, st, mudou):
+    """Pedidos do laboratório: a cada minuto os últimos 45 dias; na carga completa 180 dias + itens."""
+    if not completa and time.time() - st.get('lab_ts', 0) < 60: return
+    st['lab_ts'] = time.time()
+    try:
+        n = gravar_lab(coleta_lab(180 if completa else 45), st, completa)
+        if n: mudou.append(f'pedidos_lab: {n} alterados')
+        if completa:
+            it = coleta_lab_itens(180); h = hsh(it)
+            if st.get('lab_itens') != h:
+                ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in it]
+                for i in range(0, len(rows), 1000): api('POST', 'pedidos_lab_itens?on_conflict=item', rows[i:i+1000], 'resolution=merge-duplicates')
+                api('DELETE', 'pedidos_lab_itens?sincronizado_em=lt.' + urllib.parse.quote(ts))
+                st['lab_itens'] = h; mudou.append(f'pedidos_lab_itens: {len(it)} linhas')
+            log('pedidos_lab', n, True)
+        elif st.get('lab_itens_rapido', 0) + 300 < time.time():  # itens dos pedidos novos: a cada 5 min (últimos 3 dias)
+            st['lab_itens_rapido'] = time.time()
+            it = coleta_lab_itens(3); ts = agora()
+            if it: api('POST', 'pedidos_lab_itens?on_conflict=item', [dict(r, sincronizado_em=ts) for r in it], 'resolution=merge-duplicates')
+    except Exception as ex:  # não derruba o resto da sincronização
+        log('pedidos_lab', 0, False, str(ex)); registrar_local(f'ERRO pedidos_lab {ex}')
+
 def rodar(completa, st):
     mudou = []
     t = coleta_titulos(); h = hsh(t)
@@ -134,6 +187,7 @@ def rodar(completa, st):
             log('vendas_dre', len(vd), True)
         except Exception as ex:  # não derruba o resto da sincronização
             log('vendas_dre', 0, False, str(ex)); registrar_local(f'ERRO vendas_dre {ex}')
+    rodar_lab(completa, st, mudou)
     pg = coleta_pagos(recentes=not completa); h = hsh(pg)
     chave = 'pagos_full' if completa else 'pagos_rec'
     if completa or st.get(chave) != h:
