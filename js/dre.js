@@ -1,0 +1,205 @@
+import { sb, empresasVisiveis } from "./app.js";
+import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js";
+
+/* DRE gerencial — mesma estrutura da DRE do BI "2.0 Relatório Financeiro" (tabela Metricas), agora direto do Volpe.
+   Regime de caixa: despesas pela DATA DE PAGAMENTO (valor pago rateado por segmento); receita = vendas (VW_CMV sem
+   transferência entre unidades). Sem intercompany (QUIT DIV / DIV ENTRE UND). */
+
+const MES3 = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const pct = (v) => (isFinite(v) ? (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "");
+const n0 = (v) => (Math.abs(v) < 0.5 ? "–" : (v < 0 ? "−" : "") + Math.round(Math.abs(v)).toLocaleString("pt-BR"));
+
+// [código, nome] — grupos e itens da DRE (iguais ao BI)
+const G = (cod, nome, itens) => ({ cod, nome, itens: itens.map(([c, n]) => ({ cod: c, nome: n })) });
+const IMPOSTOS = G("213", "Impostos", [["213001", "Impostos estaduais"], ["213002", "Impostos federais"], ["213003", "Impostos municipais"]]);
+const CMV = G("223", "CMV", [["216002", "Insumos"], ["216004", "Mão de obra industrial"], ["216006", "CMV"]]);
+const DESPESAS = [
+  G("208", "Despesas ADM", [["208001", "Kit uniforme"], ["208002", "Manutenções"], ["208003", "Predial"], ["208004", "Seguros"], ["208005", "Serviços tomados"], ["208006", "Uso e consumo"]]),
+  G("209", "Despesas com logística", [["209001", "Combustível"], ["209002", "Estacionamento"], ["209003", "Frete reposição"], ["209004", "Manutenção de veículo"], ["209005", "Viagens ADM"]]),
+  G("210", "Despesa com pessoal", [["210001", "Benefícios"], ["210002", "Encargos rescisórios"], ["210003", "Salários"]]),
+  G("211", "Despesas com vendas", [["211001", "Brindes"], ["211002", "Frete clientes"], ["211003", "Marketing"], ["211004", "Viagens comerciais"], ["211005", "Despesa direta de venda"]]),
+  G("212", "Despesas financeiras", [["212001", "Empréstimo contratado"], ["212002", "Juros"], ["212003", "Parcelamento de impostos"], ["212004", "Tarifas"], ["212005", "FINIMP / câmbio"], ["212006", "Tarifas FINIMP / câmbio"]]),
+  G("214", "Investimento financeiro", [["214001", "CDB"], ["214002", "Consórcio"], ["214003", "Título de capitalização"]]),
+  G("215", "Melhorias", [["215001", "Melhorias"]]),
+  G("216", "Produtos para revenda", [["216001", "Despesas assessoria importação"], ["216003", "Internacionais"], ["216005", "Nacionais"]]),
+  G("217", "Provisão especial", [["217001", "Provisão especial"]]),
+  G("218", "Retirada diretoria", [["218001", "Pró-labore"], ["218002", "DL"], ["218003", "Aquisição de cotas"], ["218004", "ADL"]]),
+  G("219", "Imobilizado", [["219001", "Edificações"], ["219002", "Máquinas e equipamentos"], ["219003", "Móveis e utensílios"], ["219004", "Veículo"]]),
+  G("220", "Intangível", [["220001", "Software"]]),
+];
+const IRCS = G("221", "IR e contribuição sobre o lucro", [["221001", "Contribuição sobre o lucro"], ["221002", "Imposto de renda PJ"]]);
+const TODOS = [IMPOSTOS, CMV, ...DESPESAS, IRCS];
+// código do segmento pai pelo nome, quando a sincronização ainda não trouxe o código
+const PAI_NOME = { "DESPESAS ADM": "208", "DESPESAS COM LOGISTICA": "209", "DESPESA COM PESSOAL": "210", "DESPESAS COM VENDAS": "211", "DESPESAS FINANCEIRAS": "212", "INVEST FINANCEIRO": "214", "INVESTIMENTO FINANCEIRO": "214", "MELHORIAS": "215", "PRODUTOS REVENDA": "216", "PROVISAO ESPECIAL": "217", "RET DIRETORIA": "218", "RETIRADA DIRETORIA": "218", "IMOBILIZADO": "219", "INTANGIVEL": "220", "DESPESAS TRIBUTARIAS": "213", "IMPOSTO SOBRE LUCRO": "221" };
+const semAc = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+const ITEM_NOME = {}; // nome do segmento (como no Volpe) -> código
+for (const g of TODOS) for (const i of g.itens) ITEM_NOME[semAc(i.nome)] = i.cod;
+Object.assign(ITEM_NOME, { "MANUTENCOES": "208002", "SERV TOMADOS": "208005", "USO CONSUMO": "208006", "MANUT VEICULO": "209004", "DESP DIRETA VENDA": "211005", "EMPRESTIMO CONTRATADO": "212001", "PARC IMPOSTOS": "212003", "TARIFAS": "212004", "FINIMP/CAMBIO": "212005", "TARIFAS FINIMP/CAMBIO": "212006", "TITULO CAPITALIZACAO": "214003", "MAO DE OBRA IND": "216004", "DESP ASSES IMPORT": "216001", "PRO LABORE": "218001", "AQ COTAS": "218003", "MAQ E EQUIPAM": "219002", "MOVEIS E UTENSILIOS": "219003", "CONTRIB SOB LUCRO": "221001", "IMP RENDA PJ": "221002" });
+const GRUPO_DO_ITEM = {}; for (const g of TODOS) for (const i of g.itens) GRUPO_DO_ITEM[i.cod] = g.cod;
+
+// em qual grupo / item da DRE o título entra
+function classificar(t) {
+  let cod = /^\d{6}$/.test(t.sc) ? t.sc : "";
+  const pai = cod ? cod.slice(0, 3) : PAI_NOME[semAc(t.s)] || "";
+  if (!cod || !GRUPO_DO_ITEM[cod]) { const c2 = ITEM_NOME[semAc(t.sg)]; if (c2 && (!pai || c2.startsWith(pai))) cod = c2; }
+  if (cod && GRUPO_DO_ITEM[cod]) return { g: GRUPO_DO_ITEM[cod], i: cod };
+  const g = pai === "216" ? "216" : TODOS.some((x) => x.cod === pai) ? pai : "999";
+  return { g, i: g + ":" + (semAc(t.sg) || "OUTROS") }; // segmento que não está na estrutura: aparece pelo nome dentro do grupo
+}
+
+export async function telaDre(main) {
+  const EMPV = empresasVisiveis("dre");
+  const hoje = ymd(new Date()), anoAtual = +hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
+  let ano = anoAtual, fEmp = "ALL", modo = "v", abertos = new Set(), DADOS = null, carregado = {};
+
+  main.innerHTML = `
+<header class="band hero" style="padding-bottom:18px"><div class="wrap">
+  <div class="top"><div><h1>DRE</h1><div class="mute" id="rSub">Demonstração do resultado · regime de caixa</div></div>
+    <div class="filters noprint">
+      <label class="mute">Ano<br><select id="rAno">${[anoAtual, anoAtual - 1].map((a) => `<option value="${a}">${a}</option>`).join("")}</select></label>
+      <label class="mute">Empresa<br><select id="rEmp"><option value="ALL">Todas (consolidado)</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
+      <div><div class="mute">Mostrar</div><div class="seg3" role="group" aria-label="O que mostrar" id="rModo"><button data-m="v" aria-pressed="true">Valores</button><button data-m="av" aria-pressed="false">% da receita</button><button data-m="ah" aria-pressed="false">Var. mês anterior</button></div></div>
+      <div><div class="mute">&nbsp;</div><button id="rAbrir" type="button">Abrir todos os grupos</button></div>
+      <div><div class="mute">&nbsp;</div><button id="rPrint" type="button">Imprimir / PDF</button></div>
+    </div></div>
+  <div class="kpis">
+    <div class="card kpi"><div class="mute">Receita com vendas</div><div class="num" id="kRec">–</div><div class="mute" id="kRecS"></div></div>
+    <div class="card kpi"><div class="mute">Lucro bruto</div><div class="num" id="kLb">–</div><div class="mute" id="kLbS"></div></div>
+    <div class="card kpi"><div class="mute">Resultado operacional</div><div class="num" id="kOp">–</div><div class="mute" id="kOpS"></div></div>
+    <div class="card kpi"><div class="mute">Resultado líquido</div><div class="num" id="kLiq">–</div><div class="mute" id="kLiqS"></div></div>
+  </div>
+  <div class="mute" id="rBase" style="margin-top:10px">Carregando…</div>
+</div></header>
+<section class="band"><div class="wrap card">
+  <div class="mute noprint" style="margin-bottom:8px">Clique num grupo para abrir os segmentos. Valores em R$; despesas com sinal negativo.</div>
+  <div class="scroll"><table id="rTab" class="dre"></table></div>
+</div></section>`;
+
+  async function pagina(tab, cols, filtro) {
+    const out = [];
+    for (let i = 0; ; i += 1000) {
+      let q = sb.from(tab).select(cols); if (filtro) q = filtro(q);
+      const { data, error } = await q.range(i, i + 999); if (error) throw error;
+      out.push(...data); if (data.length < 1000) break;
+    }
+    return out;
+  }
+  async function carregar(a) {
+    if (carregado[a]) return carregado[a];
+    const ini = `${a - 1}-12-01`, fim = `${a}-12-31`; // dezembro anterior para a variação de janeiro
+    const [p, v] = await Promise.all([
+      pagina("titulos_pagos", "rateio_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,referencia,valor_pago", (q) => q.gte("pagamento", ini).lte("pagamento", fim).order("rateio_id")),
+      pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", ini).lte("data", fim).order("data")),
+    ]);
+    const T = [];
+    let temVenc2025 = false;
+    for (const r of p) {
+      if (ehIntercompany(r.referencia)) continue;
+      const t = { m: r.pagamento.slice(0, 7), e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +(r.valor_pago || 0) };
+      Object.assign(t, classificar(t)); t.nomeSeg = r.segmento || "Sem segmento";
+      if (r.vencimento < "2026-01-01") temVenc2025 = true;
+      T.push(t);
+    }
+    const V = v.map((r) => ({ m: r.data.slice(0, 7), e: r.empresa, x: +r.valor }));
+    return (carregado[a] = { T, V, temVenc2025, minPag: p.reduce((m, r) => (!m || r.pagamento < m ? r.pagamento : m), null) });
+  }
+
+  // monta a matriz: linha -> mês -> valor
+  function matriz(D, E, meses) {
+    const M = {}; const add = (k, m, x) => { (M[k] = M[k] || {})[m] = (M[k][m] || 0) + x; };
+    const extras = {}; // itens fora da estrutura, por grupo
+    for (const r of D.V) if (E.includes(r.e)) add("REC", r.m, r.x);
+    for (const t of D.T) {
+      if (!E.includes(t.e)) continue;
+      add("G" + t.g, t.m, t.x); add("I" + t.i, t.m, t.x);
+      if (t.i.includes(":")) (extras[t.g] = extras[t.g] || {})[t.i] = t.nomeSeg;
+    }
+    const v = (k, m) => M[k]?.[m] || 0;
+    const L = {}; const set = (k, f) => { L[k] = {}; for (const m of meses) L[k][m] = f(m); };
+    set("REC", (m) => v("REC", m));
+    set("IMP", (m) => -v("G213", m));
+    set("RL", (m) => L.REC[m] + L.IMP[m]);
+    set("CMV", (m) => -v("G223", m));
+    set("LB", (m) => L.RL[m] + L.CMV[m]);
+    const gruposDesp = [...DESPESAS.map((g) => g.cod), "999"];
+    set("DESP", (m) => -gruposDesp.reduce((a, g) => a + v("G" + g, m), 0));
+    set("OP", (m) => L.LB[m] + L.DESP[m]);
+    set("IR", (m) => -v("G221", m));
+    set("LIQ", (m) => L.OP[m] + L.IR[m]);
+    return { M, L, v, extras };
+  }
+
+  function render() {
+    const D = DADOS, E = fEmp === "ALL" ? EMPV.map((e) => e[0]) : [fEmp];
+    const meses = []; for (let i = 1; i <= 12; i++) { const m = `${ano}-${String(i).padStart(2, "0")}`; if (m <= mesAtual) meses.push(m); }
+    const todos = [`${ano - 1}-12`, ...meses];
+    const { L, v, extras } = matriz(D, E, todos);
+    const tot = (k) => meses.reduce((a, m) => a + (k(m) || 0), 0);
+    const parcial = meses.includes(mesAtual);
+    $("rSub").textContent = `${ano} · ${fEmp === "ALL" ? "consolidado" : short(fEmp)} · regime de caixa`;
+
+    // KPIs (ano até o último mês fechado + mês atual parcial)
+    const rec = tot((m) => L.REC[m]), lb = tot((m) => L.LB[m]), op = tot((m) => L.OP[m]), lq = tot((m) => L.LIQ[m]);
+    const k = (id, val, sub) => { $(id).textContent = (val < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(val)).toLocaleString("pt-BR"); $(id).className = "num" + (id === "kRec" ? "" : val < 0 ? " neg" : " pos"); $(id + "S").textContent = sub; };
+    k("kRec", rec, `${meses.length} ${meses.length === 1 ? "mês" : "meses"}${parcial ? " (o atual parcial)" : ""}`);
+    k("kLb", lb, `margem ${pct(lb / rec)}`); k("kOp", op, `margem ${pct(op / rec)}`); k("kLiq", lq, `margem ${pct(lq / rec)}`);
+    const av = []; if (!D.temVenc2025 && ano <= 2026) av.push("títulos com vencimento em 2025 pagos em 2026 ainda não carregados (entram com a atualização do servidor) — janeiro e fevereiro/2026 ficam com despesas a menos");
+    if (ano < 2026 && (!D.minPag || D.minPag > `${ano}-01-15`)) av.push(`pagamentos de ${ano} ainda não carregados (entram com a atualização do servidor)`);
+    $("rBase").innerHTML = `Receita = vendas do Volpe (sem transferência entre unidades) · despesas = valores pagos no mês, pelo segmento do rateio · sem intercompany · receitas financeiras e venda de ativos ainda não entram${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
+
+    // célula conforme o modo
+    const cel = (serie, m, i, opts = {}) => {
+      const x = serie(m);
+      if (modo === "av") { const r = L.REC[m]; return opts.rec ? "100%" : r ? pct(x / r) : ""; }
+      if (modo === "ah") { const ant = serie(todos[todos.indexOf(m) - 1]); if (!ant || Math.abs(ant) < 1) return ""; const d = x / ant - 1; const bom = opts.rec || opts.res ? d >= 0 : d <= 0; return `<span class="${bom ? "pos" : "neg"}">${d > 0 ? "+" : ""}${pct(d)}</span>`; }
+      return n0(x);
+    };
+    const celTot = (serie, opts = {}) => {
+      const x = tot(serie);
+      if (modo === "av") return opts.rec ? "100%" : rec ? pct(x / rec) : "";
+      if (modo === "ah") return "";
+      return n0(x);
+    };
+    let h = `<thead><tr><th class="l">${modo === "av" ? "% da receita" : modo === "ah" ? "Variação vs mês anterior" : "R$"}</th>${meses.map((m) => `<th>${MES3[+m.slice(5) - 1]}${m === mesAtual ? "*" : ""}</th>`).join("")}<th>Total ${ano}</th>${modo === "v" ? "<th>% receita</th>" : ""}</tr></thead><tbody>`;
+    const linha = (cls, nome, serie, opts = {}) => {
+      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td>` : ""}</tr>`;
+    };
+    const grupo = (g, sinal = -1) => {
+      const temAlgo = todos.some((m) => v("G" + g.cod, m));
+      if (!temAlgo && !["213", "223"].includes(g.cod)) return; // grupo sem nenhum pagamento no ano: não polui a tabela
+      linha("rg", g.nome, (m) => sinal * v("G" + g.cod, m), { g: g.cod });
+      if (abertos.has(g.cod)) {
+        for (const i of g.itens) if (todos.some((m) => v("I" + i.cod, m))) linha("ri", i.nome, (m) => sinal * v("I" + i.cod, m));
+        for (const [ik, nome] of Object.entries(extras[g.cod] || {})) linha("ri", nome + " (fora da estrutura)", (m) => sinal * v("I" + ik, m));
+        if (!temAlgo) h += `<tr class="ri"><td class="l mute" colspan="${meses.length + 3}">Nenhum pagamento neste grupo.</td></tr>`;
+      }
+    };
+    linha("rt", "Receita com vendas", (m) => L.REC[m], { rec: true });
+    grupo(IMPOSTOS);
+    linha("rl", "= Receita líquida", (m) => L.RL[m], { res: true });
+    grupo(CMV);
+    linha("rl", "= Lucro bruto", (m) => L.LB[m], { res: true });
+    h += `<tr class="rsec"><td class="l" colspan="${meses.length + (modo === "v" ? 3 : 2)}">Despesas</td></tr>`;
+    for (const g of DESPESAS) grupo(g);
+    if (todos.some((m) => v("G999", m))) grupo({ cod: "999", nome: "Outros segmentos", itens: [] });
+    linha("rl", "Total de despesas", (m) => L.DESP[m]);
+    linha("rl", "= Resultado operacional antes do IR/CS", (m) => L.OP[m], { res: true });
+    grupo(IRCS);
+    linha("rt rfim", "= Resultado líquido do exercício", (m) => L.LIQ[m], { res: true });
+    $("rTab").innerHTML = h + `</tbody>${parcial ? `<caption class="mute" style="caption-side:bottom;text-align:left;font-size:12px;padding-top:6px">* ${MES3[+mesAtual.slice(5) - 1]} em andamento (vendas até ontem, pagamentos até hoje).</caption>` : ""}`;
+    $("rAbrir").textContent = abertos.size ? "Fechar todos os grupos" : "Abrir todos os grupos";
+  }
+
+  async function atualizar() {
+    $("rBase").textContent = "Carregando…";
+    try { DADOS = await carregar(ano); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
+    if (main.isConnected) render();
+  }
+  $("rAno").onchange = (e) => { ano = +e.target.value; atualizar(); };
+  $("rEmp").onchange = (e) => { fEmp = e.target.value; render(); };
+  $("rModo").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; modo = b.dataset.m; for (const x of $("rModo").querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); render(); });
+  $("rAbrir").onclick = () => { if (abertos.size) abertos.clear(); else for (const g of [...TODOS, { cod: "999" }]) abertos.add(g.cod); render(); };
+  $("rPrint").onclick = () => window.print();
+  $("rTab").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-g]"); if (!tr) return; const g = tr.dataset.g; abertos.has(g) ? abertos.delete(g) : abertos.add(g); render(); });
+  atualizar();
+}
