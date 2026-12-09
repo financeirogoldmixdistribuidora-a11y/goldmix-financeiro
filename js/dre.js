@@ -12,7 +12,7 @@ const n0 = (v) => (Math.abs(v) < 0.5 ? "–" : (v < 0 ? "−" : "") + Math.round
 // [código, nome] — grupos e itens da DRE (iguais ao BI)
 const G = (cod, nome, itens) => ({ cod, nome, itens: itens.map(([c, n]) => ({ cod: c, nome: n })) });
 const IMPOSTOS = G("213", "Impostos", [["213001", "Impostos estaduais"], ["213002", "Impostos federais"], ["213003", "Impostos municipais"]]);
-const CMV = G("223", "CMV", [["216002", "Insumos"], ["216004", "Mão de obra industrial"], ["216006", "CMV"]]);
+const CMV = G("223", "CMV (custo das vendas)", []);
 const DESPESAS = [
   G("208", "Despesas ADM", [["208001", "Kit uniforme"], ["208002", "Manutenções"], ["208003", "Predial"], ["208004", "Seguros"], ["208005", "Serviços tomados"], ["208006", "Uso e consumo"]]),
   G("209", "Despesas com logística", [["209001", "Combustível"], ["209002", "Estacionamento"], ["209003", "Frete reposição"], ["209004", "Manutenção de veículo"], ["209005", "Viagens ADM"]]),
@@ -21,14 +21,16 @@ const DESPESAS = [
   G("212", "Despesas financeiras", [["212001", "Empréstimo contratado"], ["212002", "Juros"], ["212003", "Parcelamento de impostos"], ["212004", "Tarifas"], ["212005", "FINIMP / câmbio"], ["212006", "Tarifas FINIMP / câmbio"]]),
   G("214", "Investimento financeiro", [["214001", "CDB"], ["214002", "Consórcio"], ["214003", "Título de capitalização"]]),
   G("215", "Melhorias", [["215001", "Melhorias"]]),
-  G("216", "Produtos para revenda", [["216001", "Despesas assessoria importação"], ["216003", "Internacionais"], ["216005", "Nacionais"]]),
-  G("217", "Provisão especial", [["217001", "Provisão especial"]]),
   G("218", "Retirada diretoria", [["218001", "Pró-labore"], ["218002", "DL"], ["218003", "Aquisição de cotas"], ["218004", "ADL"]]),
   G("219", "Imobilizado", [["219001", "Edificações"], ["219002", "Máquinas e equipamentos"], ["219003", "Móveis e utensílios"], ["219004", "Veículo"]]),
   G("220", "Intangível", [["220001", "Software"]]),
 ];
 const IRCS = G("221", "IR e contribuição sobre o lucro", [["221001", "Contribuição sobre o lucro"], ["221002", "Imposto de renda PJ"]]);
 const TODOS = [IMPOSTOS, CMV, ...DESPESAS, IRCS];
+// Regras da DRE do BI (medida "Total Conta"): estes segmentos não entram na DRE (principal de empréstimo, investimentos,
+// melhorias, compras de mercadoria/insumos – o CMV vem do custo das vendas –, DL/ADL e imobilizado)
+const EXCLUIDOS = new Set(["212001", "214001", "214002", "214003", "215001", "216001", "216002", "216003", "216004", "216005", "216006", "218002", "218004", "219001", "219002", "219003", "219004"]);
+const EXCL_PAIS = new Set(["101", "102", "214", "215", "216", "219"]); // receitas lançadas no contas a pagar e grupos excluídos
 // código do segmento pai pelo nome, quando a sincronização ainda não trouxe o código
 const PAI_NOME = { "DESPESAS ADM": "208", "DESPESAS COM LOGISTICA": "209", "DESPESA COM PESSOAL": "210", "DESPESAS COM VENDAS": "211", "DESPESAS FINANCEIRAS": "212", "INVEST FINANCEIRO": "214", "INVESTIMENTO FINANCEIRO": "214", "MELHORIAS": "215", "PRODUTOS REVENDA": "216", "PROVISAO ESPECIAL": "217", "RET DIRETORIA": "218", "RETIRADA DIRETORIA": "218", "IMOBILIZADO": "219", "INTANGIVEL": "220", "DESPESAS TRIBUTARIAS": "213", "IMPOSTO SOBRE LUCRO": "221" };
 const semAc = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
@@ -42,6 +44,7 @@ function classificar(t) {
   let cod = /^\d{6}$/.test(t.sc) ? t.sc : "";
   const pai = cod ? cod.slice(0, 3) : PAI_NOME[semAc(t.s)] || "";
   if (!cod || !GRUPO_DO_ITEM[cod]) { const c2 = ITEM_NOME[semAc(t.sg)]; if (c2 && (!pai || c2.startsWith(pai))) cod = c2; }
+  if (cod === "217001" || pai === "217") return { g: "217", i: "217001" };
   if (cod && GRUPO_DO_ITEM[cod]) return { g: GRUPO_DO_ITEM[cod], i: cod };
   const g = pai === "216" ? "216" : TODOS.some((x) => x.cod === pai) ? pai : "999";
   return { g, i: g + ":" + (semAc(t.sg) || "OUTROS") }; // segmento que não está na estrutura: aparece pelo nome dentro do grupo
@@ -88,15 +91,21 @@ export async function telaDre(main) {
     if (carregado[a]) return carregado[a];
     const ini = `${a - 1}-12-01`, fim = `${a}-12-31`; // dezembro anterior para a variação de janeiro
     const [p, v] = await Promise.all([
-      pagina("titulos_pagos", "rateio_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,referencia,valor_pago", (q) => q.gte("pagamento", ini).lte("pagamento", fim).order("rateio_id")),
+      pagina("titulos_pagos", "rateio_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,referencia,fornecedor,valor_pago", (q) => q.gte("pagamento", ini).lte("pagamento", fim).order("rateio_id")),
       pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", ini).lte("data", fim).order("data")),
     ]);
     const T = [];
-    let temVenc2025 = false;
+    let temVenc2025 = false, fora = 0;
     for (const r of p) {
       if (ehIntercompany(r.referencia)) continue;
       const t = { m: r.pagamento.slice(0, 7), e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +(r.valor_pago || 0) };
       Object.assign(t, classificar(t)); t.nomeSeg = r.segmento || "Sem segmento";
+      const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
+      if (EXCLUIDOS.has(t.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(t.g)) { fora += t.x; continue; }
+      // regra do BI: Anderson Melo fora a partir de out/2025
+      if (semAc(r.fornecedor).includes("ANDERSON MELO") && (r.vencimento || r.pagamento) >= "2025-10-01") { fora += t.x; continue; }
+      // provisão especial: até set/2026 conta como pró-labore; depois não entra
+      if (t.i === "217001" || t.g === "217") { if ((r.vencimento || r.pagamento) < "2026-10-01") { t.g = "218"; t.i = "218001"; } else { fora += t.x; continue; } }
       if (r.vencimento < "2026-01-01") temVenc2025 = true;
       T.push(t);
     }
@@ -145,7 +154,7 @@ export async function telaDre(main) {
     k("kLb", lb, `margem ${pct(lb / rec)}`); k("kOp", op, `margem ${pct(op / rec)}`); k("kLiq", lq, `margem ${pct(lq / rec)}`);
     const av = []; if (!D.temVenc2025 && ano <= 2026) av.push("títulos com vencimento em 2025 pagos em 2026 ainda não carregados (entram com a atualização do servidor) — janeiro e fevereiro/2026 ficam com despesas a menos");
     if (ano < 2026 && (!D.minPag || D.minPag > `${ano}-01-15`)) av.push(`pagamentos de ${ano} ainda não carregados (entram com a atualização do servidor)`);
-    $("rBase").innerHTML = `Receita = vendas do Volpe (sem transferência entre unidades) · despesas = valores pagos no mês, pelo segmento do rateio · sem intercompany · receitas financeiras e venda de ativos ainda não entram${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
+    $("rBase").innerHTML = `Receita = vendas do Volpe (sem transferência entre unidades) · despesas = valores pagos no mês, pelo segmento do rateio · sem intercompany · fora da DRE (como no BI): principal de empréstimos, investimentos, melhorias, imobilizado, compras de mercadoria/insumos, DL/ADL e receitas lançadas no contas a pagar · provisão especial até set/2026 entra como pró-labore · <b>CMV (custo das vendas) e ajustes da receita ainda em implantação</b>${av.length ? `<br><span class="tag avtag" style="margin:6px 0 0">Atenção</span> ${esc(av.join(" · "))}` : ""}`;
 
     // célula conforme o modo
     const cel = (serie, m, i, opts = {}) => {
