@@ -230,3 +230,8 @@ tr.cardrow td{background:#f4f5fb}tr.subcard td{font-size:13px;color:var(--mute);
 #rMetas td,#rMetas th{padding:6px 10px}
 tr.marc td{background:#eef7f0}
 #tVencLista input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0}
+#tLista td:nth-child(4){white-space:nowrap}#tLista td:last-child,#tLista th:last-child{white-space:nowrap}
+.cxdre{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}@media(max-width:1000px){.cxdre{grid-template-columns:minmax(0,1fr)}}
+table.cxd{width:100%}table.cxd td{padding:7px 8px;font-size:14px;white-space:normal}table.cxd td:not(:first-child),table.cxd th:not(:first-child){text-align:right;white-space:nowrap}
+table.cxd tr.qres td{background:var(--soft)}table.cxd tr.qtot td{border-top:2px solid var(--line)}
+@media print{.cxdre{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}}

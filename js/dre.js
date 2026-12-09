@@ -50,8 +50,31 @@ function classificar(t) {
   return { g, i: g + ":" + (semAc(t.sg) || "OUTROS") }; // segmento que não está na estrutura: aparece pelo nome dentro do grupo
 }
 
+// Regras da DRE para um título (pago ou em aberto): devolve {g, i} do grupo/item, ou null se o título não entra na DRE
+// (compras de mercadoria/insumos, principal de empréstimo, investimentos, imobilizado, DL/ADL, receitas no contas a pagar…)
+export function regraDre(r) {
+  const t = { s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim() };
+  const c = classificar(t);
+  const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
+  if (EXCLUIDOS.has(c.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(c.g)) return null;
+  const em = r.emissao || r.vencimento || r.pagamento;
+  if (semAc(r.fornecedor).includes("ANDERSON MELO") && em >= "2025-10-01") return null; // regra do BI
+  if (c.i === "217001" || c.g === "217") return em < "2026-10-01" ? { g: "218", i: "218001" } : null; // provisão especial
+  return c;
+}
+// o que é cada pagamento que fica fora da DRE (para a ponte caixa × DRE do Fechamento)
+export function foraDaDre(r) {
+  const cod = String(r.seg_cod || "").trim(), pai = /^\d{6}$/.test(cod) ? cod.slice(0, 3) : PAI_NOME[semAc(r.seg_pai)] || "";
+  if (pai === "216") return "Compras de mercadoria e insumos";
+  if (cod === "212001") return "Principal de empréstimos";
+  if (["214", "215", "219"].includes(pai)) return "Investimentos, melhorias e imobilizado";
+  if (["218002", "218004"].includes(cod) || pai === "217") return "Retiradas (DL/ADL) e provisão especial";
+  if (["101", "102"].includes(pai)) return "Estornos e receitas no contas a pagar";
+  return "Outros fora da DRE";
+}
+
 // unidade da despesa = CENTRO DE CUSTO do rateio (como no BI: LAB e L-* = LAB); sem centro de custo, a empresa que lançou
-function unidadeCC(cc, emp) {
+export function unidadeCC(cc, emp) {
   const c = String(cc || "").trim().toUpperCase();
   if (c === "LAB" || c.startsWith("L-")) return "LAB";
   if (["FOR", "BEL", "NAT"].includes(c)) return c;
@@ -123,14 +146,8 @@ export async function telaDre(main) {
       if (ehIntercompany(r.referencia)) continue;
       const ref = competencia ? r.emissao : r.pagamento;
       const t = { m: ref.slice(0, 7), e: unidadeCC(r.centro_custo, r.empresa), s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +((competencia ? r.valor : r.valor_pago) || 0), aberto: !r.pago };
-      Object.assign(t, classificar(t)); t.nomeSeg = r.segmento || "Sem segmento";
-      const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
-      if (EXCLUIDOS.has(t.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(t.g)) { fora += t.x; continue; }
-      const em = r.emissao || r.vencimento || r.pagamento;
-      // regra do BI: Anderson Melo fora a partir de out/2025 (emissão)
-      if (semAc(r.fornecedor).includes("ANDERSON MELO") && em >= "2025-10-01") { fora += t.x; continue; }
-      // provisão especial: emitida até set/2026 conta como pró-labore; depois não entra
-      if (t.i === "217001" || t.g === "217") { if (em < "2026-10-01") { t.g = "218"; t.i = "218001"; } else { fora += t.x; continue; } }
+      const c = regraDre(r); if (!c) { fora += t.x; continue; }
+      Object.assign(t, c); t.nomeSeg = r.segmento || "Sem segmento";
       T.push(t);
     }
     const emAberto = T.filter((t) => t.aberto).reduce((s, t) => s + t.x, 0);

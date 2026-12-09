@@ -1,6 +1,7 @@
 import { sb, empresasVisiveis } from "./app.js";
 import { CARD } from "./config.js";
 import { $, esc, fmt, brl, ymd, dmy, short, refAgrupada, ehIntercompany } from "./util.js";
+import { regraDre, foraDaDre, unidadeCC } from "./dre.js";
 
 /* Fechamento — como terminou o mês, trimestre, semestre ou ano (mesma lógica da página FECHAM MES do BI Alfa).
    Vendas = VW_CMV sem transferência entre unidades. Compromissos = valor pago (rateado) pela DATA DE PAGAMENTO,
@@ -84,7 +85,7 @@ export async function telaFechamento(main) {
   const EMPV = empresasVisiveis("fechamento");
   const hoje = ymd(new Date()), ontem = ymd(new Date(Date.now() - 864e5)), mesAtual = hoje.slice(0, 7);
   let tipo = "M", sel = addM(mesAtual, -1), comp = "aa", fEmp = "ALL", aberto = null;
-  let PAGOS = [], VEND = {}, minPag = null, minVend = null, temVenc2025 = false, ultVenda = null;
+  let DRE = null, PAGOS = [], VEND = {}, minPag = null, minVend = null, temVenc2025 = false, ultVenda = null;
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
@@ -116,6 +117,13 @@ export async function telaFechamento(main) {
   <div class="scroll" style="margin-top:10px"><table id="fPorEmp"></table></div>
 </div></section>
 
+<section class="band" style="padding-top:0" id="fDreSec"><div class="wrap cxdre">
+  <div class="card"><h2>Caixa × DRE</h2><div class="mute" style="font-size:13px">O caixa mostra o que entrou e saiu no período; a DRE mostra o resultado do período (despesas pelo mês de emissão, CMV pelo custo das vendas).</div>
+    <div class="scroll" style="margin-top:8px"><table id="fCxDre" class="cxd"></table></div><div id="fDreRes" class="resumo" style="margin-top:10px"></div></div>
+  <div class="card"><h2>Do resultado da DRE à sobra de caixa</h2><div class="mute" style="font-size:13px">Por que o caixa e a DRE são diferentes no período.</div>
+    <div class="scroll" style="margin-top:8px"><table id="fPonte" class="cxd"></table></div></div>
+</div></section>
+
 <section class="band brk" style="padding-top:0"><div class="wrap card">
   <div class="ahead"><h2 id="fGt">Mês a mês</h2><div class="leg" style="margin:0"><span><i style="background:#000064"></i>Vendas</span><span><i style="background:#a3a5d6"></i>Compromissos pagos</span><span><i style="background:#1a7f4b;height:3px"></i>Resultado</span></div></div>
   <div id="fChart" style="margin-top:12px"></div>
@@ -138,14 +146,29 @@ export async function telaFechamento(main) {
   }
   async function carregar() {
     const [p, v] = await Promise.all([
-      pagina("titulos_pagos", "rateio_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,tipo_doc,fornecedor,referencia,valor,valor_pago", (q) => q.gte("pagamento", INICIO).order("rateio_id")),
+      pagina("titulos_pagos", "rateio_id,vencimento,emissao,pagamento,empresa,centro_custo,seg_pai,segmento,seg_cod,tipo_doc,fornecedor,referencia,valor,valor_pago", (q) => q.gte("pagamento", INICIO).order("rateio_id")),
       pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", INICIO).order("data")),
     ]);
+    // para o lado DRE: títulos em aberto emitidos no período e vendas com custo (podem não estar liberados para todos)
+    const [ab, vd] = await Promise.all([
+      pagina("titulos_pagar", "id,vencimento,emissao,empresa,centro_custo,seg_pai,segmento,seg_cod,fornecedor,referencia,valor", (q) => q.gte("emissao", INICIO).order("id")).catch(() => null),
+      pagina("vendas_dre", "data,empresa,garantia,valor,cmv", (q) => q.gte("data", INICIO).order("data")).catch(() => null),
+    ]);
+    DRE = null;
+    if (vd && vd.length && ab) {
+      const T = [];
+      for (const r of [...p.map((x) => ({ ...x, pago: true })), ...ab]) {
+        if (ehIntercompany(r.referencia) || !r.emissao) continue;
+        const c = regraDre(r); if (!c) continue;
+        T.push({ m: r.emissao, u: unidadeCC(r.centro_custo, r.empresa), g: c.g, x: +(r.valor || 0), pago: !!r.pago });
+      }
+      DRE = { T, V: vd.map((r) => ({ d: r.data, e: r.empresa, gar: r.garantia, x: +r.valor, c: +r.cmv })) };
+    }
     minPag = null; temVenc2025 = false;
     PAGOS = [];
     for (const r of p) {
       if (ehIntercompany(r.referencia)) continue;
-      const t = { p: r.pagamento, v: r.vencimento, e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", x: +(r.valor_pago || 0) };
+      const t = { em: r.emissao, cc: r.centro_custo, raw: r, p: r.pagamento, v: r.vencimento, e: r.empresa, s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", x: +(r.valor_pago || 0) };
       t.cat = categoria(t); t.catD = categoriaDesp(t); t.pai = /^\d{6}$/.test(t.sc) ? +t.sc.slice(0, 3) : PAI[t.s.toUpperCase()] || 0;
       t.esp = DIVIDA.has(t.cat) || t.cat === "Cartões de crédito" || t.cat === "Despesas com pessoal"; // já têm linha própria
       t.g = refAgrupada(t.r);
@@ -297,6 +320,9 @@ export async function telaFechamento(main) {
     }
     $("fCat").innerHTML = cats.length ? h + `</tbody><tfoot><tr><td>Total</td><td>${fmt(A.tot)}</td><td>${pct(A.tot / A.vend)}</td><td>100%</td><td>${okP ? fmt(B.tot) : "–"}</td><td>${okP ? (A.tot - B.tot > 0 ? "+" : "") + fmt(A.tot - B.tot) : ""}</td><td>${okP ? vpct(varC) : ""}</td></tr></tfoot>` : `<tbody><tr><td class="mute">Nenhum pagamento no período.</td></tr></tbody>`;
 
+    // Caixa × DRE
+    renderDre(P, E, A);
+
     // Por empresa
     $("fEmpSec").style.display = E.length > 1 ? "" : "none";
     if (E.length > 1) {
@@ -309,6 +335,44 @@ export async function telaFechamento(main) {
       $("fPorEmp").innerHTML = t + `</tbody><tfoot><tr><td>Total</td><td>${fmt(A.vend)}</td><td>${fmt(A.tot)}</td><td>${pct(A.tot / A.vend)}</td><td class="${A.lin.res < 0 ? "neg" : "pos"}">${fmt(A.lin.res)}</td><td>${okV ? fmt(B.vend) : "–"}</td><td>${isFinite(varV) ? vpct(varV) : ""}</td></tr></tfoot>
         <caption class="mute" style="caption-side:bottom;text-align:left;font-size:12px;padding-top:6px">Compromissos pela empresa que pagou o título; transferências entre unidades e dívidas intercompany ficam fora.</caption>`;
     }
+  }
+
+  function renderDre(P, E, A) {
+    $("fDreSec").style.display = DRE ? "" : "none";
+    if (!DRE) return;
+    const fimD = P.parcial ? P.fimP : P.fim;
+    const V = DRE.V.filter((r) => E.includes(r.e) && r.d >= P.ini && r.d <= (P.parcial ? P.fimV : P.fim));
+    const rec = V.filter((r) => !r.gar).reduce((a, r) => a + r.x, 0), gar = V.filter((r) => r.gar).reduce((a, r) => a + r.c, 0), cmv = V.filter((r) => !r.gar).reduce((a, r) => a + r.c, 0);
+    const T = DRE.T.filter((t) => E.includes(t.u) && t.m >= P.ini && t.m <= fimD);
+    const sg = (f) => T.filter(f).reduce((a, t) => a + t.x, 0);
+    const imp = sg((t) => t.g === "213"), ir = sg((t) => t.g === "221"), desp = sg((t) => !["213", "221"].includes(t.g));
+    const lb = rec - gar - imp - cmv, liq = lb - desp - ir, naoPago = sg((t) => !t.pago);
+    const sobra = A.lin.res;
+    // pagamentos do período que não são despesa da DRE, e os que são
+    const PP = A.T; let fora = {}, pagoDre = 0;
+    for (const t of PP) { const r = t.raw, c = regraDre(r); if (c) pagoDre += t.x; else { const k = foraDaDre(r); fora[k] = (fora[k] || 0) + t.x; } }
+    const pc = (x) => (rec ? pct(x / rec) : "");
+    $("fCxDre").innerHTML = `<thead><tr><th></th><th>Caixa</th><th>DRE</th></tr></thead><tbody>
+      <tr class="rv"><td><b>Vendas / receita</b></td><td>${fmt(A.vend)}</td><td>${fmt(rec)}</td></tr>
+      <tr><td>(−) CMV — custo das vendas</td><td class="mute">—</td><td>${fmt(-cmv)} <span class="mute">${pc(cmv)}</span></td></tr>
+      ${gar ? `<tr><td>(−) Prejuízo de garantia</td><td></td><td>${fmt(-gar)}</td></tr>` : ""}
+      <tr><td>(−) Impostos</td><td></td><td>${fmt(-imp)} <span class="mute">${pc(imp)}</span></td></tr>
+      <tr class="qtot"><td><b>Lucro bruto</b></td><td></td><td><b>${fmt(lb)}</b> <span class="mute">${pc(lb)}</span></td></tr>
+      <tr><td>(−) Despesas${naoPago ? ` <span class="mute">(${fmt(naoPago)} ainda em aberto)</span>` : ""}</td><td></td><td>${fmt(-(desp + ir))} <span class="mute">${pc(desp + ir)}</span></td></tr>
+      <tr><td>(−) Compromissos pagos</td><td>${fmt(-A.tot)}</td><td></td></tr>
+      <tr class="qres"><td><b>Resultado</b></td><td class="${sobra < 0 ? "neg" : "pos"}"><b>${fmt(sobra)}</b></td><td class="${liq < 0 ? "neg" : "pos"}"><b>${fmt(liq)}</b> <span class="mute">${pc(liq)}</span></td></tr></tbody>`;
+    // ponte: resultado DRE → sobra de caixa
+    const linhas = [["Resultado da DRE", liq, "b"], ["(+) CMV: custo das vendas não sai do caixa no período", cmv + gar]];
+    for (const [k, x] of Object.entries(fora).sort((a, b) => b[1] - a[1])) linhas.push([`(−) ${k}: pago, mas não é despesa na DRE`, -x]);
+    linhas.push(["(±) Despesas do período ainda não pagas / pagas de outros meses", (desp + ir + imp) - pagoDre]);
+    linhas.push(["(±) Diferença de vendas (garantia, LAB/Next Express)", A.vend - rec]);
+    const soma = linhas.reduce((a, l) => a + l[1], 0), resto = sobra - soma;
+    if (Math.abs(resto) >= 1) linhas.push([E.length < EMPV.length ? "(±) Rateios entre unidades (centro de custo) e ajustes" : "(±) Outros ajustes", resto]);
+    $("fPonte").innerHTML = `<tbody>${linhas.map(([n, x, b]) => `<tr${b ? ' class="qres"' : ""}><td>${b ? `<b>${n}</b>` : n}</td><td class="${x < 0 ? "neg" : ""}">${b ? `<b>${fmt(x)}</b>` : fmt(x)}</td></tr>`).join("")}
+      <tr class="qres qtot"><td><b>= Sobra de caixa (vendas − compromissos pagos)</b></td><td class="${sobra < 0 ? "neg" : "pos"}"><b>${fmt(sobra)}</b></td></tr></tbody>`;
+    const maiorFora = Object.entries(fora).sort((a, b) => b[1] - a[1])[0];
+    $("fDreRes").innerHTML = `${liq >= 0 ? `<p class="rk">✔ A operação deu lucro de ${r0(liq)} (${pct(liq / rec)} das vendas)</p>` : `<p class="rw">⚠ A operação deu prejuízo de ${r0(liq)} (${pct(liq / rec)} das vendas)</p>`}
+      <p>${sobra >= 0 ? "O caixa sobrou" : "O caixa ficou negativo em"} ${r0(sobra)}${maiorFora && maiorFora[1] > Math.abs(liq) * 0.2 ? `; a maior diferença entre os dois é <b>${esc(maiorFora[0].toLowerCase())}</b> (${r0(maiorFora[1])}), que sai do caixa mas não é despesa do período` : ""}.</p>`;
   }
 
   $("fTipo").addEventListener("click", (e) => {
