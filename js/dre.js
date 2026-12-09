@@ -61,7 +61,7 @@ function unidadeCC(cc, emp) {
 export async function telaDre(main) {
   const EMPV = empresasVisiveis("dre");
   const hoje = ymd(new Date()), anoAtual = +hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
-  let ano = anoAtual, sel = new Set(EMPV.map((e) => e[0])), modo = "v", abertos = new Set(), DADOS = null, DANT = null, carregado = {};
+  let ano = anoAtual, sel = new Set(EMPV.map((e) => e[0])), modo = "v", abertos = new Set(), DADOS = null, DANT = null, perMeta = "ano", carregado = {};
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
@@ -81,6 +81,11 @@ export async function telaDre(main) {
   </div>
   <div class="mute" id="rBase" style="margin-top:10px">Carregando…</div>
 </div></header>
+<section class="band" style="padding-bottom:0"><div class="wrap card">
+  <div class="ahead"><h2>Metas sobre as vendas</h2><label class="mute">Período <select id="rPer"></select></label></div>
+  <div class="mute" style="font-size:13px">Parâmetros definidos pela Diretoria (% sobre a receita bruta). <span class="tag ok">meta atingida</span><span class="tag mp">muito próximo da meta</span><span class="tag warn">faixa de atenção</span><span class="tag hot">fora do limite</span></div>
+  <div class="scroll" style="margin-top:8px"><table id="rMetas"></table></div>
+</div></section>
 <section class="band"><div class="wrap card">
   <div class="mute noprint" style="margin-bottom:8px">Clique num grupo para abrir os segmentos. Valores em R$; despesas com sinal negativo.</div>
   <div class="scroll"><table id="rTab" class="dre"></table></div>
@@ -178,6 +183,37 @@ export async function telaDre(main) {
     const tA = (k2) => mesesAnt.reduce((a, m) => a + (L[k2][m] || 0), 0), vs = (x, k2) => { const a = tA(k2); return temAnt && a ? ` · ${ano - 1}: ${x - a >= 0 ? "+" : ""}${pct((x - a) / Math.abs(a))}` : ""; };
     $("kRecS").textContent += vs(rec, "REC");
     k("kLb", lb, `margem ${pct(lb / rec)}${vs(lb, "LB")}`); k("kOp", op, `margem ${pct(op / rec)}${vs(op, "OP")}`); k("kLiq", lq, `margem ${pct(lq / rec)}${vs(lq, "LIQ")}`);
+    // ---- metas do Rodrigo (% da receita bruta): [nome, série, sentido (≤ ou ≥), meta ideal, limite]
+    const opcoesPer = [["ano", `Ano ${ano} (até agora)`], ...[1, 2, 3, 4].filter((q) => meses.some((m) => Math.ceil(+m.slice(5) / 3) === q)).map((q) => [`t${q}`, `${q}º trimestre`]), ...meses.map((m) => [m, `${MES3[+m.slice(5) - 1]}/${ano}${m === mesAtual ? " (parcial)" : ""}`])];
+    if (!opcoesPer.some((o) => o[0] === perMeta)) perMeta = "ano";
+    $("rPer").innerHTML = opcoesPer.map(([k, t]) => `<option value="${k}" ${k === perMeta ? "selected" : ""}>${t}</option>`).join("");
+    const MP = perMeta === "ano" ? meses : perMeta.startsWith("t") ? meses.filter((m) => Math.ceil(+m.slice(5) / 3) === +perMeta[1]) : [perMeta];
+    const sm = (serie) => MP.reduce((a, m) => a + (serie(m) || 0), 0), recP = sm((m) => L.REC[m]);
+    const g = (cod) => (m) => -v("G" + cod, m);
+    const METAS = [
+      ["Impostos sobre vendas", (m) => L.IMP[m], "≤", 0.10, 0.12],
+      ["Receita líquida", (m) => L.RL[m], "≥", 0.90, 0.88],
+      ["CMV", (m) => L.CMV[m], "≤", 0.35, 0.38],
+      ["Lucro bruto", (m) => L.LB[m], "≥", 0.55, 0.50],
+      ["Despesas operacionais", (m) => L.DESP[m], "≤", 0.30, 0.35],
+      ["Despesas administrativas", g("208"), "≤", 0.07, 0.10],
+      ["Despesas com pessoal", g("210"), "≤", 0.15, 0.18],
+      ["Despesas com vendas", g("211"), "≤", 0.02, 0.035],
+      ["Resultado líquido", (m) => L.LIQ[m], "≥", 0.15, 0.10],
+    ];
+    const pc0 = (x) => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
+    let mt = `<thead><tr><th class="l">Indicador</th><th>Meta ideal</th><th>Limite</th><th>Realizado</th><th>Valor</th><th class="l">Situação</th></tr></thead><tbody><tr><td class="l"><b>Receita bruta</b></td><td>100%</td><td>100%</td><td>100%</td><td>${n0(recP)}</td><td class="l mute">base de cálculo</td></tr>`;
+    for (const [nome, serie, dir, meta, lim] of METAS) {
+      const val = sm(serie), p = recP ? Math.abs(val) / recP * (dir === "≥" && val < 0 ? -1 : 1) : NaN;
+      let st, cls;
+      if (!isFinite(p)) { st = ""; cls = ""; }
+      else if (dir === "≤") { st = p <= meta ? "Meta atingida" : p <= meta + 0.005 ? "Muito próximo da meta" : p <= lim ? "Faixa de atenção" : "Fora do limite"; }
+      else { st = p >= meta ? "Meta atingida" : p >= meta - 0.005 ? "Muito próximo da meta" : p >= lim ? "Faixa de atenção" : "Fora do limite"; }
+      cls = { "Meta atingida": "ok", "Muito próximo da meta": "mp", "Faixa de atenção": "warn", "Fora do limite": "hot" }[st] || "";
+      mt += `<tr><td class="l">${nome}</td><td class="mute">${dir} ${pc0(meta)}</td><td class="mute">${pc0(lim)}</td><td><b>${isFinite(p) ? pc0(p) : "–"}</b></td><td class="mute">${n0(val)}</td><td class="l">${st ? `<span class="tag ${cls}">${st}</span>` : ""}</td></tr>`;
+    }
+    $("rMetas").innerHTML = mt + "</tbody>";
+
     const av = [];
     if (!D.competencia) av.push("a data de emissão dos títulos ainda não chegou da sincronização: por enquanto as despesas estão pelo mês de pagamento");
     if (!D.temCmv) av.push("o custo das vendas (CMV) ainda não chegou da sincronização: CMV aparece zerado");
@@ -249,6 +285,7 @@ export async function telaDre(main) {
   });
   $("rModo").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; modo = b.dataset.m; for (const x of $("rModo").querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); render(); });
   $("rAbrir").onclick = () => { if (abertos.size) abertos.clear(); else for (const g of [...TODOS, { cod: "999" }]) abertos.add(g.cod); render(); };
+  $("rPer").onchange = (e) => { perMeta = e.target.value; render(); };
   $("rPrint").onclick = () => window.print();
   $("rTab").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-g]"); if (!tr) return; const g = tr.dataset.g; abertos.has(g) ? abertos.delete(g) : abertos.add(g); render(); });
   atualizar();

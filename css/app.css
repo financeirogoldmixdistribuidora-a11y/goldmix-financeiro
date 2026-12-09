@@ -225,3 +225,6 @@ table.dre tr.rsec td{font-weight:700;color:var(--navy);padding-top:14px;border-b
 table.dre tr.rfim td{background:var(--navy);color:#fff}table.dre tr.rfim td:first-child{background:var(--navy)}table.dre tr.rfim td.neg{color:#ffb4a0}
 @media print{table.dre td,table.dre th{font-size:10px;padding:3px 5px}table.dre td:first-child{min-width:180px}}
 .unids{display:flex;flex-wrap:wrap;gap:6px;min-height:44px;align-items:center}.unids .chip{font-size:14px;padding:6px 12px;cursor:pointer}
+tr.cardrow td{background:#f4f5fb}tr.subcard td{font-size:13px;color:var(--mute);background:#fbfbfe}tr.subcard td:nth-child(5){padding-left:22px}
+.tag.mp{background:#e6f0d8;color:#3d6a12}
+#rMetas td,#rMetas th{padding:6px 10px}
