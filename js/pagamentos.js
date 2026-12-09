@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261209174824";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261209174824";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261209174824";
-import { botaoCmt } from "./comentarios.js?v=20261209174824";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261209175359";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261209175359";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261209175359";
+import { botaoCmt } from "./comentarios.js?v=20261209175359";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -179,7 +179,7 @@ export async function telaPagamentos(main) {
   const nm = (id) => NOMES[id] || "";
 
   function needs() {
-    const L = loteItens(), C = cartoes("m0"), n = {};
+    const L = loteItens(), C = cartoes("m0").filter((t) => !FORA.has(t.id)), n = {};
     for (const [k] of EMPV) n[k] = { "Itaú": sumBy(L, k), "Bradesco": C.filter((t) => t.e === k && t.d !== "CI").reduce((a, t) => a + t.x, 0), "Inter": C.filter((t) => t.e === k && t.d === "CI").reduce((a, t) => a + t.x, 0) };
     return n;
   }
@@ -188,7 +188,7 @@ export async function telaPagamentos(main) {
   function render() {
     $("loteTxt").textContent = lote.label + (MARC.size ? " + vencidos escolhidos" : "");
     $("baseTxt").textContent = RR.length ? `Base: ${RR.length} títulos em aberto do Volpe · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha` : "Nenhum título carregado.";
-    const E = emps(), L = loteItens(), C = cartoes("m0");
+    const E = emps(), L = loteItens(), C = cartoes("m0").filter((t) => !FORA.has(t.id));
     const inE = (t) => E.some(([k]) => k === t.e);
     const fun = L.filter((t) => inE(t) && t.s === PESSOAL).reduce((s, t) => s + t.x, 0);
     const dem = L.filter((t) => inE(t) && t.s !== PESSOAL).reduce((s, t) => s + t.x, 0);
@@ -205,7 +205,7 @@ export async function telaPagamentos(main) {
     const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`;
     const sit = (r) => r.sf >= 0 ? `<span class="tag ok">Sobra ${brl(r.sf)}</span>` : r.apos >= 0 ? `<span class="tag warn">Falta ${brl(-r.sf)} · limite cobre</span>` : `<span class="tag hot">Falta ${brl(-r.apos)} mesmo com limite</span>`;
     $("tCov").innerHTML = `<thead><tr><th class="l">Empresa</th><th>Tem em conta</th><th>Vence no lote</th><th>Cartões do mês</th><th>Sobra / falta</th><th class="l">Situação</th></tr></thead><tbody>` +
-      rws.map((r) => `<tr><td class="l"><button class="link" data-cov="${r.k}" aria-expanded="${abertoCov.has(r.k)}">${abertoCov.has(r.k) ? "▾" : "▸"} ${esc(r.n)}</button>${(() => { const f = doLote().filter((t) => t.e === r.k && FORA.has(t.id)); return f.length ? `<div class="mute" style="font-size:12px">${new Set(f.map((t) => t.id)).size} fora · ${fmt(sumBy(f))}</div>` : ""; })()}</td>${td(r.s)}${td(r.p)}<td><button class="link" data-card="${r.k}" title="Ver detalhes dos cartões">${fmt(r.c)}</button></td>${td(r.sf)}<td class="l">${sit(r)}</td></tr>` + (abertoCov.has(r.k) ? escolha(r.k) : "")).join("") +
+      rws.map((r) => `<tr><td class="l"><button class="link" data-cov="${r.k}" aria-expanded="${abertoCov.has(r.k)}">${abertoCov.has(r.k) ? "▾" : "▸"} ${esc(r.n)}</button>${(() => { const f = [...doLote(), ...cartoes("m0")].filter((t) => t.e === r.k && FORA.has(t.id)); return f.length ? `<div class="mute" style="font-size:12px">${new Set(f.map((t) => t.id)).size} fora · ${fmt(sumBy(f))}</div>` : ""; })()}</td>${td(r.s)}${td(r.p)}<td><button class="link" data-card="${r.k}" title="Ver detalhes dos cartões">${fmt(r.c)}</button></td>${td(r.sf)}<td class="l">${sit(r)}</td></tr>` + (abertoCov.has(r.k) ? escolha(r.k) : "")).join("") +
       `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p)}<td><button class="link" data-card="ALL">${fmt(T.c)}</button></td>${td(T.sf)}<td class="l">${sit(T)}</td></tr></tfoot>`;
     renderVenc(); renderAreas(); renderSug(); renderHist();
     if ($("ov").classList.contains("on")) renderCards();
@@ -219,7 +219,15 @@ export async function telaPagamentos(main) {
     return `<tr class="sub"><td colspan="6" class="l" style="background:var(--soft)">
       <div class="bar" style="margin:0 0 6px"><b>${sel.length} de ${T.length} títulos marcados · ${fmt(sumBy(sel))}</b>${pode ? `<button type="button" class="link" data-tudo="${k}" data-on="1">marcar todos</button><button type="button" class="link" data-tudo="${k}" data-on="0">desmarcar todos</button>` : ""}<span class="mute">Desmarque o que não vai ser pago agora; a escolha vale para toda a equipe.</span></div>
       <table class="tit nosort"><thead><tr><th></th><th>Venc.</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
-        T.map((t) => `<tr${FORA.has(t.id) ? ' class="fora"' : ""}><td>${pode ? `<input type="checkbox" data-pag="${t.id}" data-e="${t.e}" ${FORA.has(t.id) ? "" : "checked"} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}${t.v < lote.ini ? ' <span class="tag hot">vencido</span>' : ""}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}${t.nrat > 1 ? ` <span class="mute">(${t.nrat} rateios)</span>` : ""}</td><td>${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("")}</tbody></table></td></tr>`;
+        T.map((t) => `<tr${FORA.has(t.id) ? ' class="fora"' : ""}><td>${pode ? `<input type="checkbox" data-pag="${t.id}" data-e="${t.e}" ${FORA.has(t.id) ? "" : "checked"} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}${t.v < lote.ini ? ' <span class="tag hot">vencido</span>' : ""}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}${t.nrat > 1 ? ` <span class="mute">(${t.nrat} rateios)</span>` : ""}</td><td>${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("")}</tbody></table>${cartoesEscolha(k, pode)}</td></tr>`;
+  }
+  function cartoesEscolha(k, pode) {
+    const fat = {}; for (const t of cartoes("m0").filter((t) => t.e === k)) { const key = t.d + "|" + t.v; (fat[key] = fat[key] || { key, d: t.d, v: t.v, x: 0, ids: [], n: 0 }); fat[key].x += t.x; fat[key].ids.push(t.id); fat[key].n++; }
+    const F = Object.values(fat).sort((a, b) => a.v.localeCompare(b.v)); if (!F.length) return "";
+    const fora = (f) => f.ids.every((id) => FORA.has(id));
+    return `<div style="margin-top:12px"><b>Cartões do mês</b> <span class="mute">· desmarque a fatura que não entra agora</span></div>
+      <table class="tit nosort"><thead><tr><th></th><th>Venc.</th><th class="l">Cartão</th><th>Lançamentos</th><th>Valor</th></tr></thead><tbody>${
+        F.map((f) => `<tr${fora(f) ? ' class="fora"' : ""}><td>${pode ? `<input type="checkbox" data-fat="${f.ids.join(",")}" data-e="${k}" ${fora(f) ? "" : "checked"} aria-label="Considerar esta fatura">` : ""}</td><td>${dmy(f.v)}</td><td class="l">${esc(CARD[f.d])}</td><td>${f.n}</td><td>${fmt(f.x)}</td></tr>`).join("")}</tbody></table>`;
   }
   async function pagarOuNao(itens, pagar) { // itens: [[volpe_id, empresa]]
     for (const [id] of itens) pagar ? FORA.delete(id) : FORA.add(id);
@@ -229,7 +237,10 @@ export async function telaPagamentos(main) {
                     : await sb.from("lote_vencidos").upsert(itens.map(([id, e]) => ({ lote: lote.key, volpe_id: id, empresa: e, acao: "excluir" })), { onConflict: "lote,volpe_id" });
     if (r.error) { alert("Não foi possível salvar a escolha: " + r.error.message); await carregarLote(); render(); }
   }
-  $("tCov").addEventListener("change", (e) => { const c = e.target.closest("input[data-pag]"); if (c) pagarOuNao([[+c.dataset.pag, c.dataset.e]], c.checked); });
+  $("tCov").addEventListener("change", (e) => {
+    const c = e.target.closest("input[data-pag]"); if (c) return pagarOuNao([[+c.dataset.pag, c.dataset.e]], c.checked);
+    const f = e.target.closest("input[data-fat]"); if (f) pagarOuNao([...new Set(f.dataset.fat.split(",").map(Number))].map((id) => [id, f.dataset.e]), f.checked);
+  });
   $("tCov").addEventListener("click", (e) => {
     const b = e.target.closest("[data-cov]"); if (b) { const k = b.dataset.cov; abertoCov.has(k) ? abertoCov.delete(k) : abertoCov.add(k); render(); return; }
     const t = e.target.closest("[data-tudo]"); if (t) { const k = t.dataset.tudo, on = t.dataset.on === "1"; const m = new Map(doLote().filter((x) => x.e === k).map((x) => [x.id, x.e])); pagarOuNao([...m.entries()], on); }
