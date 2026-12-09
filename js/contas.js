@@ -1,6 +1,6 @@
 import { sb, empresasVisiveis } from "./app.js";
 import { CARD } from "./config.js";
-import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany } from "./util.js";
+import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela } from "./util.js";
 
 /* Contas a pagar — como a página do BI: filtros de ano, mês e status (pendente / pago / todos).
    Pendentes vêm de titulos_pagar (valor original, sem juros de prorrogação);
@@ -66,11 +66,11 @@ export async function telaContas(main) {
     const [ini, fim] = per();
     ALTER = await status_().catch(() => null);
     const [a, b] = await Promise.all([
-      todas("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor", ini, fim),
-      todas("titulos_pagos", "rateio_id,volpe_id,vencimento,pagamento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,valor_pago", ini, fim),
+      todas("titulos_pagar", "id,vencimento,empresa,seg_pai,tipo_doc,documento,fornecedor,referencia,valor", ini, fim),
+      todas("titulos_pagos", "rateio_id,volpe_id,vencimento,pagamento,empresa,seg_pai,tipo_doc,documento,fornecedor,referencia,valor,valor_pago", ini, fim),
     ]);
-    PEND = a.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pend", id: t.id, d: t.tipo_doc || "", v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
-    PAGO = b.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pago", id: t.volpe_id, d: t.tipo_doc || "", v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
+    PEND = a.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pend", id: t.id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
+    PAGO = b.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pago", id: t.volpe_id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
   }
 
   function render() {
@@ -109,7 +109,7 @@ export async function telaContas(main) {
     $("tSeg").innerHTML = L.length ? cab("Segmento") + `<tbody>${segs.map(([sg, arr]) => linha(esc(sg), arr)).join("")}</tbody>` + rod : `<tbody><tr><td class="mute">Nada no período.</td></tr></tbody>`;
 
     const q = busca.trim().toUpperCase();
-    const F = (q ? L.filter((t) => (t.f + " " + t.r + " " + t.s).toUpperCase().includes(q)) : L).slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x);
+    const F = (q ? L.filter((t) => (t.f + " " + t.r + " " + t.s + " " + (t.pc?.txt || "")).toUpperCase().includes(q)) : L).slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x);
     // cartões: um item por fatura (cartão + vencimento + situação; empresas juntas), com os lançamentos recolhidos
     const itens = [], faturas = {};
     for (const t of F) {
@@ -120,15 +120,15 @@ export async function telaContas(main) {
     }
     itens.sort((x, y) => (x.t || x.c).v.localeCompare((y.t || y.c).v) || (y.t || y.c).x - (x.t || x.c).x);
     const sit = (o) => (o.st === "pago" ? '<span class="tag ok">pago</span>' : o.v < hoje ? '<span class="tag hot">vencido</span>' : '<span class="tag">pendente</span>');
-    const linhaT = (t, sub) => `<tr${sub ? ' class="subcard"' : ""}><td>${sub ? "" : sit(t)}</td><td>${dmy(t.v)}</td><td>${t.p ? dmy(t.p) : ""}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td title="${t.st === "pago" && Math.abs(t.x - t.xo) > 0.01 ? "valor original " + brl(t.xo) : ""}">${fmt(t.x)}</td></tr>`;
-    $("tLista").innerHTML = `<thead><tr><th>Situação</th><th>Venc.</th><th>Pagamento</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
+    const linhaT = (t, sub) => `<tr${sub ? ' class="subcard"' : ""}><td>${sub ? "" : sit(t)}</td><td>${dmy(t.v)}</td><td>${t.p ? dmy(t.p) : ""}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="${t.pc?.ref ? "mute" : ""}">${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td title="${t.st === "pago" && Math.abs(t.x - t.xo) > 0.01 ? "valor original " + brl(t.xo) : ""}">${fmt(t.x)}</td></tr>`;
+    $("tLista").innerHTML = `<thead><tr><th>Situação</th><th>Venc.</th><th>Pagamento</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
       itens.slice(0, limite).map((it) => {
         if (it.t) return linhaT(it.t);
         const c = it.c, ab = abertosCard.has(c.k);
-        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${(() => { const es = [...new Set(c.L.map((t) => t.e))]; return es.length > 1 ? es.map(short).join(" + ") : short(es[0]); })()}</td><td class="l" colspan="3"><button class="link">${ab ? "▾" : "▸"} ${esc(CARD[c.d])}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
+        return `<tr class="cardrow" data-k="${esc(c.k)}" style="cursor:pointer"><td>${sit(c)}</td><td>${dmy(c.v)}</td><td>${c.p ? dmy(c.p) : ""}</td><td class="l">${(() => { const es = [...new Set(c.L.map((t) => t.e))]; return es.length > 1 ? es.map(short).join(" + ") : short(es[0]); })()}</td><td class="l" colspan="4"><button class="link">${ab ? "▾" : "▸"} ${esc(CARD[c.d])}</button> <span class="mute">· ${c.L.length} lançamento${c.L.length > 1 ? "s" : ""}</span></td><td><b>${fmt(c.x)}</b></td></tr>` +
           (ab ? c.L.slice().sort((x, y) => y.x - x.x).map((t) => linhaT(t, true)).join("") : "");
       }).join("") +
-      `</tbody><tfoot><tr><td colspan="7">${F.length} lançamentos${q ? " encontrados" : ""}${Object.keys(faturas).length ? ` · ${Object.keys(faturas).length} faturas de cartão agrupadas` : ""}</td><td>${fmt(soma(F))}</td></tr></tfoot>`;
+      `</tbody><tfoot><tr><td colspan="8">${F.length} lançamentos${q ? " encontrados" : ""}${Object.keys(faturas).length ? ` · ${Object.keys(faturas).length} faturas de cartão agrupadas` : ""}</td><td>${fmt(soma(F))}</td></tr></tfoot>`;
     $("cMais").innerHTML = itens.length > limite ? `<button id="bMais">Mostrar mais (${itens.length - limite} restantes)</button>` : "";
     if ($("bMais")) $("bMais").onclick = () => { limite += 500; render(); };
   }

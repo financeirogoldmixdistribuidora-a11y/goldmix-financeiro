@@ -1,6 +1,6 @@
 -- Títulos a pagar em aberto (mesmas regras do BI Alfa / fContasPagar)
 select convert(char(10),m.DT_VENCIMENTO,23) venc, convert(char(10),m.DT_EMISSAO,23) emis, rtrim(m.FK_EMPRESA) emp, rtrim(sp.DS_SEGMENTO) seg_pai, rtrim(s.DS_SEGMENTO) seg, ltrim(rtrim(r.FK_SEGMENTO)) seg_cod,
- rtrim(m.FK_DOCUMENTO) doc, rtrim(coalesce(nullif(c.ds_fantasia,''),c.ds_razao)) fornecedor, rtrim(m.DS_REFERENCIA) ref,
+ rtrim(m.FK_DOCUMENTO) doc, rtrim(m.DS_NRODOC) nrodoc, rtrim(coalesce(nullif(c.ds_fantasia,''),c.ds_razao)) fornecedor, rtrim(m.DS_REFERENCIA) ref,
  rtrim(r.FK_CENTROCUSTO) cc,
  -- valor original (sem juros de prorrogação)
  case when m.VL_LIQUIDO > m.VL_BRUTO and isnull(m.VL_BRUTO,0) > 0 then r.VL_RATEADO * m.VL_BRUTO / m.VL_LIQUIDO else r.VL_RATEADO end valor,

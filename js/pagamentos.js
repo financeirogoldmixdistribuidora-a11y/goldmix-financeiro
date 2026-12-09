@@ -1,6 +1,6 @@
 import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js";
 import { BCO, CARD, PESSOAL, IMP } from "./config.js";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany } from "./util.js";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela } from "./util.js";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -113,12 +113,12 @@ export async function telaPagamentos(main) {
   async function carregarTitulos() {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("titulos_pagar").select("volpe_id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,observacao").order("vencimento").order("id").range(i, i + 999);
+      const { data, error } = await sb.from("titulos_pagar").select("volpe_id,vencimento,empresa,seg_pai,tipo_doc,documento,fornecedor,referencia,valor,observacao").order("vencimento").order("id").range(i, i + 999);
       if (error) throw error;
       out.push(...data);
       if (data.length < 1000) break;
     }
-    RR = out.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ id: t.volpe_id, v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
+    RR = out.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ id: t.volpe_id, pc: parcela(t.documento), v: t.vencimento, e: t.empresa, s: t.seg_pai || "", d: t.tipo_doc || "", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, o: t.observacao || "" }));
   }
   async function carregarSaldos() {
     const [s, c, l, y, n] = await Promise.all([
@@ -219,8 +219,8 @@ export async function telaPagamentos(main) {
     const podeMarcar = (t) => edit(t.e);
     const ids = [...new Set(V.map((t) => t.id))], marcV = V.filter((t) => MARC.has(t.id));
     $("vMarc").innerHTML = marcV.length ? `<b>${new Set(marcV.map((t) => t.id)).size} escolhidos · ${fmt(sumBy(marcV))}</b> somando no lote` : "Nenhum escolhido";
-    $("tVencLista").innerHTML = `<thead><tr><th>${ids.some((i) => podeMarcar(V.find((t) => t.id === i))) ? `<button class="link" id="vTodos" type="button">${marcV.length === V.length ? "nenhum" : "todos"}</button>` : ""}</th><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
-      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"${MARC.has(t.id) ? ' class="marc"' : ""}><td>${podeMarcar(t) ? `<input type="checkbox" data-vid="${t.id}" data-e="${t.e}" ${MARC.has(t.id) ? "checked" : ""} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
+    $("tVencLista").innerHTML = `<thead><tr><th>${ids.some((i) => podeMarcar(V.find((t) => t.id === i))) ? `<button class="link" id="vTodos" type="button">${marcV.length === V.length ? "nenhum" : "todos"}</button>` : ""}</th><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>` +
+      V.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"${MARC.has(t.id) ? ' class="marc"' : ""}><td>${podeMarcar(t) ? `<input type="checkbox" data-vid="${t.id}" data-e="${t.e}" ${MARC.has(t.id) ? "checked" : ""} aria-label="Pagar neste lote">` : ""}</td><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="${t.pc?.ref ? "mute" : ""}">${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("") + `</tbody>`;
   }
   async function marcar(itens, on) { // itens: [[volpe_id, empresa]]
     for (const [id] of itens) on ? MARC.add(id) : MARC.delete(id);
@@ -336,8 +336,8 @@ export async function telaPagamentos(main) {
         <div class="scroll"><table><thead><tr><th>Vencimento</th>${E.map((e) => `<th>${short(e[0])}</th>`).join("")}<th>Total</th></tr></thead><tbody>` +
         datas.map((d) => { const di = itens.filter((t) => t.v === d); return `<tr><td>${dmy(d)}${d < lote.ini ? ' <span class="tag hot">vencido</span>' : ""}</td>${E.map((e) => { const v = sumBy(di, e[0]); return `<td>${v ? fmt(v) : ""}</td>`; }).join("")}<td><b>${fmt(sumBy(di))}</b></td></tr>`; }).join("") +
         `</tbody></table></div>
-        <details class="v"><summary class="mute">Ver os ${itens.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
-          itens.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("")}</tbody></table></div></details></div>`;
+        <details class="v"><summary class="mute">Ver os ${itens.length} títulos</summary><div class="scroll"><table class="tit"><thead><tr><th>Venc.</th><th>Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th class="l">Segmento</th><th>Valor</th></tr></thead><tbody>${
+          itens.slice().sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr title="${esc(t.o)}"><td>${dmy(t.v)}</td><td class="l">${short(t.e)}</td><td class="wrapcell">${esc(t.f)}</td><td class="wrapcell">${esc(t.r)}</td><td class="${t.pc?.ref ? "mute" : ""}">${t.pc ? t.pc.txt : ""}</td><td class="l">${esc(t.s)}</td><td>${fmt(t.x)}</td></tr>`).join("")}</tbody></table></div></details></div>`;
     }).join("");
   }
   $("areas").addEventListener("change", async (ev) => {

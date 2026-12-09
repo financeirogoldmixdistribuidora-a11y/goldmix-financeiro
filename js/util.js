@@ -20,3 +20,13 @@ export const refAgrupada = (ref) => {
 };
 // Dívidas intercompany (QUIT DIV / DIV ENTRE UND): ficam fora por padrão
 export const ehIntercompany = (ref) => { const r = String(ref ?? "").trim().toUpperCase(); return r.startsWith("QUIT DIV") || r.startsWith("DIV ENTRE") || r.includes("DIV ENTRE UND"); };
+
+// Parcela a partir do nº do documento do Volpe: "7734-1/3" → "1/3"; "S/N 11/2026" → "ref. 11/2026" (mês de referência)
+export function parcela(doc) {
+  const s = String(doc || "").trim();
+  let m = s.match(/(\d{1,2})\s*\/\s*(20\d\d)\s*$/);
+  if (m && +m[1] >= 1 && +m[1] <= 12) return { txt: `ref. ${m[1].padStart(2, "0")}/${m[2]}`, ref: true };
+  m = s.match(/(?:^|[^\d])(\d{1,3})\s*\/\s*(\d{1,3})\s*$/);
+  if (m && +m[1] >= 1 && +m[1] <= +m[2] && +m[2] > 1) return { txt: `${+m[1]}/${+m[2]}`, n: +m[1], de: +m[2] };
+  return null;
+}
