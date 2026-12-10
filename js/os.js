@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210163643";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210163643";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210165129";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210165129";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -83,7 +83,7 @@ async function telaOS(main, modo) {
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>${titulo}</h1><div class="mute">${sub}</div></div>
-    <div class="bar osacts" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova">+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp">Exportar</button></div></div>
+    <div class="bar osacts" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova" ${VER_COMO ? 'disabled title="Modo Ver como: somente leitura"' : ""}>+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp">Exportar</button></div></div>
   <div class="kpis" id="oKpis"></div>
 </div></header>
 <section class="band"><div class="wrap card">
@@ -102,8 +102,7 @@ async function telaOS(main, modo) {
 </div></section>
 <div class="ov" id="oOv"><div class="pane" id="oPane" role="dialog" aria-modal="true" aria-labelledby="oPaneT"></div></div>`;
 
-  function podeCriar() {
-    if (VER_COMO) return false;
+  function podeCriar() { // no "Ver como" o botão aparece (desativado), para mostrar a tela como a pessoa vê
     if (ctx.perfil.admin) return true;
     if (modo === "vou") return ctx.papeis.some((p) => p.papel !== "solicitante") || podeEditar("vouchers");
     return ctx.papeis.length > 0 || podeEditar("solicitacoes");
