@@ -1,18 +1,18 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210100922";
-import { $, esc } from "./util.js?v=20261210100922";
-import { telaPagamentos } from "./pagamentos.js?v=20261210100922";
-import { telaAdmin } from "./admin.js?v=20261210100922";
-import { telaFluxo } from "./fluxo.js?v=20261210100922";
-import { telaContas } from "./contas.js?v=20261210100922";
-import { telaSugestoes } from "./sugestoes.js?v=20261210100922";
-import { telaEndiv } from "./endiv.js?v=20261210100922";
-import { telaFechamento } from "./fechamento.js?v=20261210100922";
-import { telaDre } from "./dre.js?v=20261210100922";
-import { telaAtendimento } from "./atendimento.js?v=20261210100922";
-import { telaCobranca } from "./cobranca.js?v=20261210100922";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210100922";
-import { abrirBusca } from "./busca.js?v=20261210100922";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210114233";
+import { $, esc } from "./util.js?v=20261210114233";
+import { telaPagamentos } from "./pagamentos.js?v=20261210114233";
+import { telaAdmin } from "./admin.js?v=20261210114233";
+import { telaFluxo } from "./fluxo.js?v=20261210114233";
+import { telaContas } from "./contas.js?v=20261210114233";
+import { telaSugestoes } from "./sugestoes.js?v=20261210114233";
+import { telaEndiv } from "./endiv.js?v=20261210114233";
+import { telaFechamento } from "./fechamento.js?v=20261210114233";
+import { telaDre } from "./dre.js?v=20261210114233";
+import { telaAtendimento } from "./atendimento.js?v=20261210114233";
+import { telaCobranca } from "./cobranca.js?v=20261210114233";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210114233";
+import { abrirBusca } from "./busca.js?v=20261210114233";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */

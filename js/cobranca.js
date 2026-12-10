@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210100922";
-import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261210100922";
+import { sb, empresasVisiveis } from "./app.js?v=20261210114233";
+import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261210114233";
 
 /* Relatório de cobrança do laboratório — pedidos por ótica, com itens e valores, pronto para gerar PDF e mandar ao cliente
    (mesmas regras da página LAB COBRANCA do BI Alfa: empresa 7, tipos de venda de prescrição/serviço/garantia, últimos 180 dias). */
@@ -39,6 +39,7 @@ export async function telaCobranca(main) {
     }
     P = out.map((r) => ({ ...r, sit: situacao(r.etapa_op) }));
     ITENS = {};
+    if (!main.isConnected) return; // a pessoa já saiu desta tela
     $("cBase").textContent = `${P.length} pedidos de ${dmy(ini)} a ${dmy(fim)}`;
   }
   const filtrados = () => P.filter((r) => (!fPgto || r.pgto === fPgto) && (!fSit || r.sit === fSit) && (!fTipo || String(r.tipo) === fTipo));
@@ -106,7 +107,7 @@ export async function telaCobranca(main) {
   const per = async () => { ini = $("cIni").value || ini; fim = $("cFim").value || fim; await atualizar(); };
   $("cIni").onchange = per; $("cFim").onchange = per;
   async function atualizar() {
-    try { await carregar(); } catch (e) { $("cBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
+    try { await carregar(); } catch (e) { if (main.isConnected) $("cBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
     if (main.isConnected) mostrar();
   }
   atualizar();

@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210100922";
-import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261210100922";
+import { sb, empresasVisiveis } from "./app.js?v=20261210114233";
+import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261210114233";
 
 /* Atendimento do laboratório — acompanha o andamento dos pedidos para informar às óticas
    (mesmas regras da página ATENDIMENTO do BI Alfa). Clique no pedido para abrir a ficha e copiar/baixar como imagem. */
@@ -51,6 +51,7 @@ export async function telaAtendimento(main) {
     }
     P = out.map((r) => ({ ...r, dias: ["Pronto", "Entregue", "Sem produção"].includes(r.status) || !r.entrada ? null : Math.max(0, Math.round((new Date(hoje) - new Date(r.entrada.slice(0, 10))) / 864e5)) }));
     const { data: st } = await sb.from("sincronizacao_status").select("verificado_em").maybeSingle();
+    if (!main.isConnected) return; // a pessoa já saiu desta tela
     $("aBase").textContent = `${P.length} pedidos de ${dmy(ini)} a ${dmy(hoje)} · atualizado ${st ? new Date(st.verificado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""} · atualiza sozinho a cada minuto`;
   }
 
@@ -124,7 +125,7 @@ export async function telaAtendimento(main) {
   on("aLocal", (e) => { fLocal = e.target.value; render(); });
 
   async function atualizar() {
-    try { await carregar(); } catch (e) { $("aBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
+    try { await carregar(); } catch (e) { if (main.isConnected) $("aBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
     if (main.isConnected) render();
   }
   await atualizar();
