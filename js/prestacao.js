@@ -1,9 +1,9 @@
 // Prestação de Contas (o "caderninho" do gerente): Cofre / caixa interno, Troco e Despesas de cada loja.
 // Sangria confirmada entra sozinha no cofre; suprimento confirmado sai sozinho do troco; despesas com foto do recibo;
 // o Lucas define o segmento e marca lançado no Volpe; depósito no banco pedido pelo financeiro. SQL 21.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210165129";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210165129";
-import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261210165129";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210170227";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210170227";
+import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261210170227";
 
 const CONTA = { cofre: "Cofre (caixa interno)", troco: "Troco", despesas: "Despesas" };
 const NAT = { sangria: "Sangria", suprimento: "Suprimento", transferencia: "Transferência", despesa: "Despesa", deposito: "Depósito no banco", ajuste: "Ajuste" };
@@ -176,5 +176,8 @@ export async function telaPrestacao(main) {
     const linhas = ULT.map((m) => ({ Data: dmy(m.data), Quem: nome(m.criado_por), Conta: CONTA[m.conta], Operação: NAT[m.natureza], Descrição: m.descricao || "", Categoria: m.categoria || "", Segmento: m.segmento || "", Valor: (m.sentido === "saida" ? -1 : 1) * +m.valor, Situação: m.status, "Lançado no Volpe": m.volpe_em ? when(m.volpe_em) : "" }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), "Prestação"); XLSX.writeFile(wb, `Prestação de contas ${locNome(cofre)} ${ymd(new Date())}.xlsx`);
   };
+  // outra pessoa mudou algo (aviso em tempo real): recarrega esta tela sem perder filtros
+  let tRec = null; const recarregar = () => { if (!main.isConnected) return document.removeEventListener("os-mudou", recarregar); clearTimeout(tRec); tRec = setTimeout(() => { if (main.isConnected && !document.querySelector(".modal")) carregar(); }, 800); };
+  document.addEventListener("os-mudou", recarregar);
   await inicio();
 }

@@ -1,21 +1,22 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210165129";
-import { $, esc, ymd } from "./util.js?v=20261210165129";
-import { telaPagamentos } from "./pagamentos.js?v=20261210165129";
-import { telaAdmin } from "./admin.js?v=20261210165129";
-import { telaFluxo } from "./fluxo.js?v=20261210165129";
-import { telaContas } from "./contas.js?v=20261210165129";
-import { telaSugestoes } from "./sugestoes.js?v=20261210165129";
-import { telaEndiv } from "./endiv.js?v=20261210165129";
-import { telaFechamento } from "./fechamento.js?v=20261210165129";
-import { telaDre } from "./dre.js?v=20261210165129";
-import { telaAtendimento } from "./atendimento.js?v=20261210165129";
-import { telaCobranca } from "./cobranca.js?v=20261210165129";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210165129";
-import { abrirBusca } from "./busca.js?v=20261210165129";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261210165129";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261210165129";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210165129";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210170227";
+import { $, esc, ymd } from "./util.js?v=20261210170227";
+import { telaPagamentos } from "./pagamentos.js?v=20261210170227";
+import { telaAdmin } from "./admin.js?v=20261210170227";
+import { telaFluxo } from "./fluxo.js?v=20261210170227";
+import { telaContas } from "./contas.js?v=20261210170227";
+import { telaSugestoes } from "./sugestoes.js?v=20261210170227";
+import { telaEndiv } from "./endiv.js?v=20261210170227";
+import { telaFechamento } from "./fechamento.js?v=20261210170227";
+import { telaDre } from "./dre.js?v=20261210170227";
+import { telaAtendimento } from "./atendimento.js?v=20261210170227";
+import { telaCobranca } from "./cobranca.js?v=20261210170227";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210170227";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261210170227";
+import { abrirBusca } from "./busca.js?v=20261210170227";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261210170227";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261210170227";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210170227";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -25,6 +26,7 @@ function fetchVerComo(url, init = {}) {
   const u = String(url), m = (init.method || "GET").toUpperCase();
   if (VER_COMO && ((u.includes("/rest/v1/") && !["GET", "HEAD"].includes(m) && !LEITURA_OK.test(u)) || u.includes("/functions/v1/")))
     return Promise.resolve(new Response(JSON.stringify({ message: "Modo \"Ver como\": somente leitura. Nada foi gravado.", code: "VER_COMO" }), { status: 403, headers: { "Content-Type": "application/json" } }));
+  if (u.includes("/rest/v1/") && !["GET", "HEAD"].includes(m)) window.__ultimaGravacao = Date.now(); // notificações: não avisar a pessoa do que ela mesma acabou de fazer
   return fetch(url, init);
 }
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchVerComo, headers: VER_COMO ? { "x-ver-como": VER_COMO.id } : {} } });
@@ -134,7 +136,7 @@ function casca(atual) {
       <div class="sideNav" id="sideNav">
         ${ctx.perfil.admin || ["pagamentos", "contas", "fluxo", "fechamento"].some((m) => podeVer(m)) ? '<form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>' : ""}
         <nav>${menu(links, atual, ico)}</nav>
-        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
+        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : botaoNotif()}${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
       </div>
     </aside>
     <main id="main"></main></div>${VER_COMO ? `<div class="vercomo" role="status">👁 Você está vendo o sistema como <b>${esc(ctx.perfil.nome)}</b> — só o que essa pessoa vê. Somente leitura. <button type="button" id="bSairVC">Voltar para o meu acesso</button></div>` : ""}`;
@@ -196,6 +198,7 @@ async function iniciar() {
   if (!perfil || (!perfil.ativo && !VER_COMO)) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
   ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || []; { const h = ymd(new Date()); ctx.papeis = (papeis || []).filter((r) => (!r.inicio || r.inicio <= h) && (!r.fim || r.fim >= h)); }
   rota();
+  if (!VER_COMO) iniciarNotificacoes().catch(() => {});
 }
 
 window.addEventListener("hashchange", rota);

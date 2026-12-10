@@ -1,8 +1,8 @@
 // Caixa (substitui o Caixa do Goldflow): a operadora conta a gaveta (abertura, conferência avulsa, fechamento),
 // lança sangria e intercorrência e confirma suprimento. Gerente e financeiro veem os caixas do dia e se a abertura
 // bate com o fechamento anterior. Gravação só pelas funções do banco (SQL 21).
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210165129";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210165129";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210170227";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210170227";
 
 export const CED = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
 const chave = (v) => String(v); // 0.5 → "0.5" (igual ao banco)
@@ -207,5 +207,8 @@ ${gestor ? `<section class="band"><div class="wrap">
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), "Contagens"); XLSX.writeFile(wb, `Contagens de caixa ${dia}.xlsx`);
     };
   }
+  // outra pessoa mudou algo (aviso em tempo real): recarrega esta tela sem perder filtros
+  let tRec = null; const recarregar = () => { if (!main.isConnected) return document.removeEventListener("os-mudou", recarregar); clearTimeout(tRec); tRec = setTimeout(() => { if (main.isConnected && !document.querySelector(".modal")) carregar(); }, 800); };
+  document.addEventListener("os-mudou", recarregar);
   await carregar();
 }

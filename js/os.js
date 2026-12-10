@@ -1,11 +1,11 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210165129";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210165129";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210170227";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210170227";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
-const TIPO = { compra: "Compra", pagamento: "Pagamento", cartao: "Cartão de crédito", voucher: "Voucher", deposito: "Depósito" };
+export const TIPO = { compra: "Compra", pagamento: "Pagamento", cartao: "Cartão de crédito", voucher: "Voucher", deposito: "Depósito" };
 const MOTIVOS = ["PIX antecipado", "PIX a mais", "Outros"];
 const FORMAS = ["PIX", "Boleto", "Transferência", "Dinheiro"];
 const modTipo = (t) => (t === "voucher" ? "vouchers" : t === "deposito" ? "prestacao" : "solicitacoes");
@@ -30,7 +30,7 @@ function passos(o) {
   return p;
 }
 // próxima coisa que EU tenho que fazer nesta OS (ou null)
-function minhaVez(o) {
+export function minhaVez(o) {
   if (o.status === "pendente" && o.aprovacao === "pendente" && souAprov(o)) return "Aprovar";
   if (o.status === "devolvida" && souDono(o)) return "Corrigir e reenviar";
   if (o.status !== "em_processamento") return null;
@@ -399,6 +399,9 @@ async function telaOS(main, modo) {
     desenha();
   }
 
+  // outra pessoa mudou algo (aviso em tempo real): recarrega esta tela sem perder filtros
+  let tRec = null; const recarregar = () => { if (!main.isConnected) return document.removeEventListener("os-mudou", recarregar); clearTimeout(tRec); tRec = setTimeout(() => { if (main.isConnected && !document.querySelector(".modal")) carregar(); }, 800); };
+  document.addEventListener("os-mudou", recarregar);
   await carregar();
   const pedido = new URLSearchParams(location.hash.split("?")[1] || "").get("os"); if (pedido) abrir(+pedido);
 }

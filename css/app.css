@@ -412,3 +412,9 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .pcav{display:grid;gap:12px;margin-bottom:16px}
 .ostab tr.cancel td{opacity:.5}
 .tag.ct-cofre{background:#eceefa;color:#000064}.tag.ct-troco{background:#fdf0dc;color:#8a4b00}.tag.ct-despesas{background:#fde8e2;color:#b3361a}
+/* avisos (quando o navegador não mostra a notificação do sistema) */
+#toasts{position:fixed;top:16px;right:16px;display:grid;gap:10px;z-index:50;width:min(360px,calc(100vw - 32px))}
+.toast{position:relative;background:#fff;border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:10px;padding:12px 36px 12px 14px;box-shadow:0 8px 24px rgba(0,0,40,.18);cursor:pointer;font-size:14px;animation:tIn .2s ease-out}
+.toast b{display:block;color:var(--navy);margin-bottom:2px}
+.toast .tx{position:absolute;top:6px;right:6px;border:0;background:none;min-height:0;padding:4px 6px;font-size:14px;color:var(--mute)}
+@keyframes tIn{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
