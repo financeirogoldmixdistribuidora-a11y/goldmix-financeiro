@@ -282,3 +282,13 @@ tr.cartrow td{background:#f7f7fb;border-top:2px solid var(--line)}
 .vercomo button{background:#fff;border:1px solid #111;font-weight:600}
 body.emVerComo main{padding-bottom:64px}
 @media print{.vercomo,.busca{display:none}}
+/* menu em grupos */
+.side nav details.grupo{display:flex;flex-direction:column;gap:4px}
+.side nav details.grupo>summary{list-style:none;cursor:pointer;color:#8f93cf;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:10px 12px 4px;display:flex;justify-content:space-between;align-items:center;border-radius:6px}
+.side nav details.grupo>summary::-webkit-details-marker{display:none}
+.side nav details.grupo>summary::after{content:"▾";font-size:12px;transition:transform .15s}
+.side nav details.grupo:not([open])>summary::after{transform:rotate(-90deg)}
+.side nav details.grupo>summary:hover{color:#fff}
+.side nav details.grupo>summary:focus-visible{outline:2px solid #fff}
+.side nav details.grupo a{padding-left:18px}
+.side nav .soltos{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:4px}

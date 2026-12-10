@@ -1,18 +1,18 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210095317";
-import { $, esc } from "./util.js?v=20261210095317";
-import { telaPagamentos } from "./pagamentos.js?v=20261210095317";
-import { telaAdmin } from "./admin.js?v=20261210095317";
-import { telaFluxo } from "./fluxo.js?v=20261210095317";
-import { telaContas } from "./contas.js?v=20261210095317";
-import { telaSugestoes } from "./sugestoes.js?v=20261210095317";
-import { telaEndiv } from "./endiv.js?v=20261210095317";
-import { telaFechamento } from "./fechamento.js?v=20261210095317";
-import { telaDre } from "./dre.js?v=20261210095317";
-import { telaAtendimento } from "./atendimento.js?v=20261210095317";
-import { telaCobranca } from "./cobranca.js?v=20261210095317";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210095317";
-import { abrirBusca } from "./busca.js?v=20261210095317";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210100358";
+import { $, esc } from "./util.js?v=20261210100358";
+import { telaPagamentos } from "./pagamentos.js?v=20261210100358";
+import { telaAdmin } from "./admin.js?v=20261210100358";
+import { telaFluxo } from "./fluxo.js?v=20261210100358";
+import { telaContas } from "./contas.js?v=20261210100358";
+import { telaSugestoes } from "./sugestoes.js?v=20261210100358";
+import { telaEndiv } from "./endiv.js?v=20261210100358";
+import { telaFechamento } from "./fechamento.js?v=20261210100358";
+import { telaDre } from "./dre.js?v=20261210100358";
+import { telaAtendimento } from "./atendimento.js?v=20261210100358";
+import { telaCobranca } from "./cobranca.js?v=20261210100358";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210100358";
+import { abrirBusca } from "./busca.js?v=20261210100358";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -81,6 +81,25 @@ function trocarSenha(obrigatoria) {
   };
 }
 
+/* Menu em grupos. Grupo sem nenhuma página liberada não aparece; se a pessoa só tem um grupo, o menu fica sem títulos.
+   Ordens de Serviço: quando as páginas existirem, basta pôr os códigos em "mods". */
+const GRUPOS = [
+  { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"] },
+  { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca"] },
+  { id: "os", nome: "Ordens de Serviço", mods: [] },
+];
+function menu(links, atual, ico) {
+  const a = ([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`;
+  const grupos = GRUPOS.map((g) => ({ ...g, itens: links.filter(([k]) => g.mods.includes(k)) })).filter((g) => g.itens.length);
+  const soltos = links.filter(([k]) => !GRUPOS.some((g) => g.mods.includes(k)));
+  if (grupos.length < 2) return [...grupos.flatMap((g) => g.itens), ...soltos].map(a).join("");
+  let fechados = {}; try { fechados = JSON.parse(localStorage.getItem("menu_fechado") || "{}"); } catch {}
+  return grupos.map((g) => {
+    const aberto = g.itens.some(([k]) => k === atual) || !fechados[g.id];
+    return `<details class="grupo" data-g="${g.id}" ${aberto ? "open" : ""}><summary>${g.nome}</summary>${g.itens.map(a).join("")}</details>`;
+  }).join("") + (soltos.length ? `<div class="soltos">${soltos.map(a).join("")}</div>` : "");
+}
+
 function casca(atual) {
   const links = [];
   if (podeVer("pagamentos")) links.push(["pagamentos", "Pagamentos do dia", "M3 6h18M3 12h18M3 18h12"]);
@@ -101,7 +120,7 @@ function casca(atual) {
       <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
       <div class="sideNav" id="sideNav">
         <form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>
-        <nav>${links.map(([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`).join("")}</nav>
+        <nav>${menu(links, atual, ico)}</nav>
         <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
       </div>
     </aside>
@@ -110,6 +129,10 @@ function casca(atual) {
   $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
   $("bSair").onclick = async () => { sessionStorage.removeItem("ver_como"); await sb.auth.signOut(); location.hash = ""; location.reload(); };
   if ($("bSenha")) $("bSenha").onclick = () => trocarSenha(false);
+  for (const d of document.querySelectorAll("nav details.grupo")) d.addEventListener("toggle", () => {
+    let f = {}; try { f = JSON.parse(localStorage.getItem("menu_fechado") || "{}"); } catch {}
+    f[d.dataset.g] = !d.open; try { localStorage.setItem("menu_fechado", JSON.stringify(f)); } catch {}
+  });
   $("bMenu").onclick = () => { const o = $("side").classList.toggle("open"); $("bMenu").setAttribute("aria-expanded", o); };
   return $("main");
 }
