@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210133109";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210133109";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210133109";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210135928";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210135928";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210135928";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -70,17 +70,18 @@ export async function telaAdmin(main) {
   function papeisHtml(u) {
     if (semOS) return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3><p class="mute">Falta rodar o arquivo 18 no Supabase.</p></div>`;
     const meus = PAP.filter((r) => r.usuario_id === u.id);
+    if (u.admin && !meus.length) return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3><p class="mute">Administradores já abrem, aprovam e acompanham OS de todos os locais — não precisam de papel.</p></div>`;
     return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3>
-      <p class="mute">Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
+      <p class="mute">Escolha local e papel e clique em <b>Adicionar papel</b> (nada é salvo antes disso). Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
       ${meus.length ? `<div class="scroll"><table class="nosort papt"><thead><tr><th>Local</th><th class="l">Papel</th><th class="l">Período</th><th class="l">Situação</th><th></th></tr></thead><tbody>${meus.map((r) => `<tr><td>${esc(locNome(r.local))}</td><td class="l">${esc(PAPEL[r.papel])}${r.substituto ? ' <span class="tag">substituto</span>' : ""}</td><td class="l">${r.inicio || r.fim ? `${r.inicio ? dmy(r.inicio) : "…"} até ${r.fim ? dmy(r.fim) : "…"}` : "sem prazo"}</td><td class="l">${vigente(r) ? '<span class="tag ok">valendo</span>' : r.fim && r.fim < hoje ? '<span class="tag">encerrado</span>' : '<span class="tag warn">começa depois</span>'}</td><td><button type="button" class="link" data-act="papDel" data-id="${r.id}">remover</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum papel nas lojas.</p>'}
-      <div class="papadd">
+      ${u.admin ? "" : `<div class="papadd">
         <label>Local<select data-p="local">${LOC.filter((l) => l.ativo).map((l) => `<option value="${l.codigo}">${esc(l.nome)}</option>`).join("")}</select></label>
         <label>Papel<select data-p="papel">${Object.entries(PAPEL).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
         <label>De <span class="mute">(opcional)</span><input type="date" data-p="inicio"></label>
         <label>Até <span class="mute">(opcional)</span><input type="date" data-p="fim"></label>
         <label class="chk"><input type="checkbox" data-p="substituto"> Substituto</label>
         <button type="button" data-act="papAdd">Adicionar papel</button>
-      </div></div>`;
+      </div>`}</div>`;
   }
 
   // atalhos: uma linha (módulo) em todas as unidades, ou tudo de uma vez
