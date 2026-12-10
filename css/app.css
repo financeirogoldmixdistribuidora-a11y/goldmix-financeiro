@@ -383,3 +383,6 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .perm tbody.aberto tr.pgh .seta{transform:rotate(90deg)}
 .perm tbody.pgrp.aberto tr:not(.pgh) td:first-child{padding-left:28px}
 .adj.apos{color:var(--navy);font-weight:600}.adj.apos.neg{color:var(--hot)}
+.contachk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;justify-content:flex-end}
+.contachk input{min-height:0;width:16px;height:16px;accent-color:var(--navy)}
+.saldos th.off{opacity:.55}

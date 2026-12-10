@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210144137";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210144137";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210144137";
-import { botaoCmt } from "./comentarios.js?v=20261210144137";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210144606";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210144606";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210144606";
+import { botaoCmt } from "./comentarios.js?v=20261210144606";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -65,7 +65,7 @@ export async function telaPagamentos(main) {
 <section class="band"><div class="wrap card">
   <h2>Saldos bancários</h2>
   <div class="mute" id="saldoInfo"></div>
-  <div class="scroll" style="margin-top:10px"><table id="tSaldo" class="saldos"></table></div>
+  <div class="scroll" style="margin-top:10px"><table id="tSaldo" class="saldos nosort"></table></div><div class="mute" id="contasTxt" style="margin-top:6px"></div>
   <div class="bar" id="saldoBar"></div>
 </div></section>
 
@@ -165,7 +165,10 @@ export async function telaPagamentos(main) {
   // Quando alguém digita o saldo de novo (já com a transferência feita no banco), ela deixa de ser somada.
   const ajusteTransf = (e, b) => { const t0 = SMETA[e]?.[b]?.atualizado_em || ""; let a = 0; for (const t of TREC) { if (t.feito_em <= t0) continue; if (t.de_empresa === e && t.de_banco === b) a -= +t.valor; if (t.para_empresa === e && t.para_banco === b) a += +t.valor; } return a; };
   const sal = (e, b) => (b === "Caixa interno" ? +(CX[e]?.saldo || 0) : +(S[e]?.[b] || 0) + ajusteTransf(e, b));
-  const salTot = (e) => BCO.reduce((a, b) => a + sal(e, b), 0);
+  // quais contas entram no cálculo (marcadas no título da tabela de saldos; fica guardado neste navegador)
+  let CONTA = { "Itaú": true, "Bradesco": false, "Inter": false, "Caixa interno": false, "Limite": false };
+  try { Object.assign(CONTA, JSON.parse(localStorage.getItem("pag_contas") || "{}")); } catch {}
+  const salTot = (e) => BCO.reduce((a, b) => a + (CONTA[b] ? sal(e, b) : 0), 0);
   const lim = (e) => +(LIM[e] || 0);
   const vis = (t) => EMPV.some((e) => e[0] === t.e);
   const vencidos = () => RR.filter((t) => vis(t) && !CARD[t.d] && t.v < lote.ini);
@@ -198,7 +201,7 @@ export async function telaPagamentos(main) {
     const al = $("alerta"); al.style.display = fun > 0 ? "block" : "none";
     al.textContent = `Lembrete: salários ficam em outra área do app Itaú · Funcionários ${brl(fun)} · aprovar na área de funcionários`;
     // cartões: uma linha geral (a compra pode ser de uma empresa e o cartão de outra); por empresa só o lote
-    const rws = E.map(([k, n]) => { const s = salTot(k), p = sumBy(L, k), l = lim(k), sf = s - p; return { k, n, s, p, l, sf, apos: sf + l }; });
+    const rws = E.map(([k, n]) => { const s = salTot(k), p = sumBy(L, k), l = CONTA.Limite ? lim(k) : 0, sf = s - p; return { k, n, s, p, l, sf, apos: sf + l }; });
     const cT = C.filter(inE).reduce((a, t) => a + t.x, 0);
     const T = rws.reduce((a, r) => { for (const x of ["s", "p", "l", "sf", "apos"]) a[x] += r[x]; return a; }, { s: 0, p: 0, l: 0, sf: 0, apos: 0 });
     T.c = cT; T.sf -= cT; T.apos -= cT;
@@ -209,17 +212,18 @@ export async function telaPagamentos(main) {
     const sit = (r) => r.sf >= 0 ? `<span class="tag ok">Sobra ${brl(r.sf)}</span>` : r.apos >= 0 ? `<span class="tag warn">Falta ${brl(-r.sf)} · limite cobre</span>` : `<span class="tag hot">Falta ${brl(-r.apos)} mesmo com limite</span>`;
     const foraTxt = (arr) => arr.length ? `<div class="mute" style="font-size:12px">${new Set(arr.map((t) => t.id)).size} fora · ${fmt(sumBy(arr))}</div>` : "";
     const cartFora = cartoes("m0").filter((t) => inE(t) && FORA.has(t.id));
-    $("tCov").innerHTML = `<thead><tr><th class="l">Empresa</th><th>Tem em conta</th><th>Vence no lote</th><th>Sobra / falta</th><th class="l">Situação</th></tr></thead><tbody>` +
+    $("tCov").innerHTML = `<thead><tr><th class="l">Empresa</th><th title="Soma das contas marcadas em Saldos bancários">Tem nas contas marcadas</th><th>Vence no lote</th><th>Sobra / falta</th><th class="l">Situação</th></tr></thead><tbody>` +
       rws.map((r) => `<tr><td class="l"><button class="link" data-cov="${r.k}" aria-expanded="${abertoCov.has(r.k)}">${abertoCov.has(r.k) ? "▾" : "▸"} ${esc(r.n)}</button>${foraTxt(doLote().filter((t) => t.e === r.k && FORA.has(t.id)))}</td>${td(r.s)}${td(r.p)}${td(r.sf)}<td class="l">${sit(r)}</td></tr>` + (abertoCov.has(r.k) ? escolha(r.k) : "")).join("") +
       `<tr class="cartrow"><td class="l"><button class="link" data-cov="CART" aria-expanded="${abertoCov.has("CART")}">${abertoCov.has("CART") ? "▾" : "▸"} Cartões do mês (todas as empresas)</button>${foraTxt(cartFora)}</td><td></td><td><button class="link" data-card="ALL" title="Ver detalhes dos cartões">${fmt(cT)}</button></td>${td(-cT)}<td class="l mute">sai do total do grupo</td></tr>` + (abertoCov.has("CART") ? cartoesEscolha() : "") +
       `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p + cT)}${td(T.sf)}<td class="l">${sit(T)}</td></tr></tfoot>`;
     // embaixo do Itaú: quanto fica depois de lançar as despesas do lote (atualiza ao marcar/desmarcar títulos)
-    const nd = needs();
-    for (const el of document.querySelectorAll("[data-apos]")) {
-      const k = el.dataset.apos, p = nd[k]?.["Itaú"] || 0, fica = sal(k, "Itaú") - p;
-      el.textContent = p ? `−${fmt(p)} lote → fica ${fmt(fica)}` : "";
-      el.className = "adj apos " + (fica < 0 ? "neg" : "");
+    // total das contas marcadas e quanto fica depois das despesas do lote (atualiza ao marcar/desmarcar títulos ou contas)
+    for (const el of document.querySelectorAll("[data-tot]")) {
+      const k = el.dataset.tot, t = salTot(k) + (CONTA.Limite ? lim(k) : 0), p = sumBy(L, k), fica = t - p;
+      el.innerHTML = `<b class="${t < 0 ? "neg" : ""}">${fmt(t)}</b>${p ? `<div class="adj apos ${fica < 0 ? "neg" : ""}" title="Contas marcadas menos as despesas do lote (o que está marcado em &quot;Dá para pagar o lote?&quot;)">−${fmt(p)} lote → fica ${fmt(fica)}</div>` : ""}`;
     }
+    const nomesC = [...BCO, "Limite"].filter((b) => CONTA[b]);
+    if ($("contasTxt")) $("contasTxt").textContent = nomesC.length ? `Considerando no cálculo: ${nomesC.join(" + ")}` : "Nenhuma conta marcada: marque no título da tabela quais contas entram no cálculo.";
     renderVenc(); renderAreas(); renderSug(); renderHist();
     if ($("ov").classList.contains("on")) renderCards();
   }
@@ -354,10 +358,11 @@ export async function telaPagamentos(main) {
       if (b === "Caixa interno") return `<td><input value="${fmt(sal(k, b))}" disabled title="${esc(cxTip(k))}" aria-label="Caixa interno ${esc(k)}"></td>`;
       const has = S[k] && b in S[k];
       const aj = ajusteTransf(k, b);
-      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}${b === "Itaú" ? `<div class="adj apos" data-apos="${k}" title="Saldo do Itaú depois de pagar as despesas do lote (o que está marcado em &quot;Dá para pagar o lote?&quot;)"></div>` : ""}</td>`;
+      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}</td>`;
     };
-    $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map((b) => `<th>${b}</th>`).join("")}<th>Limite</th><th>Total</th></tr></thead><tbody>` +
-      EMPV.map(([k, n]) => `<tr><td>${esc(short(k))}</td>${BCO.map((b) => cell(k, b)).join("")}<td><input inputmode="decimal" data-e="${k}" data-l="1" value="${k in LIM ? fmt(lim(k)) : ""}" placeholder="0,00" aria-label="${esc(n)} limite" ${ctx.perfil.admin ? "" : "disabled title='Só a administradora altera limites'"}></td><td class="${salTot(k) < 0 ? "neg" : ""}"><b>${fmt(salTot(k))}</b></td></tr>`).join("") + `</tbody>`;
+    const thc = (b) => `<th class="${CONTA[b] ? "" : "off"}"><label class="contachk" title="Marque para considerar no cálculo do lote"><input type="checkbox" data-conta="${b}" ${CONTA[b] ? "checked" : ""}> ${b}</label></th>`;
+    $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map(thc).join("")}${thc("Limite")}<th>Total considerado</th></tr></thead><tbody>` +
+      EMPV.map(([k, n]) => `<tr><td>${esc(short(k))}</td>${BCO.map((b) => cell(k, b)).join("")}<td><input inputmode="decimal" data-e="${k}" data-l="1" value="${k in LIM ? fmt(lim(k)) : ""}" placeholder="0,00" aria-label="${esc(n)} limite" ${ctx.perfil.admin ? "" : "disabled title='Só a administradora altera limites'"}></td><td data-tot="${k}"></td></tr>`).join("") + `</tbody>`;
     let ult = null; for (const e in SMETA) for (const b in SMETA[e]) { const r = SMETA[e][b]; if (!ult || r.atualizado_em > ult.atualizado_em) ult = r; }
     const cxEm = Object.values(CX)[0]?.sincronizado_em;
     $("saldoInfo").textContent = (ult ? `Bancos atualizados ${nm(ult.atualizado_por) ? "por " + nm(ult.atualizado_por) + " " : ""}em ${when(ult.atualizado_em)}` : "Nenhum saldo lançado ainda.") + (cxEm ? ` · Caixas internos lidos do Volpe em ${when(cxEm)} (LAB somado em Fortaleza)` : "");
@@ -365,13 +370,15 @@ export async function telaPagamentos(main) {
     if (editAlgum) $("btnSalvar").onclick = salvarSaldos;
   }
   $("tSaldo").addEventListener("input", () => { editando = true; });
-  $("tSaldo").addEventListener("change", () => {
-    for (const i of $("tSaldo").querySelectorAll("input:not(:disabled)")) { const e = i.dataset.e; if (i.dataset.l) { if (i.value.trim() !== "") LIM[e] = parse(i.value); } else if (i.value.trim() !== "") (S[e] = S[e] || {})[i.dataset.b] = parse(i.value); }
+  $("tSaldo").addEventListener("change", (ev) => {
+    const ck = ev.target.dataset.conta;
+    if (ck) { CONTA[ck] = ev.target.checked; try { localStorage.setItem("pag_contas", JSON.stringify(CONTA)); } catch {} ev.target.closest("th").classList.toggle("off", !CONTA[ck]); render(); return; }
+    for (const i of $("tSaldo").querySelectorAll("input[data-e]:not(:disabled)")) { const e = i.dataset.e; if (i.dataset.l) { if (i.value.trim() !== "") LIM[e] = parse(i.value); } else if (i.value.trim() !== "") (S[e] = S[e] || {})[i.dataset.b] = parse(i.value); }
     render(); const m = $("saveMsg"); if (m) m.textContent = "Alterações ainda não salvas.";
   });
   async function salvarSaldos() {
     const agora = new Date().toISOString(), rows = [], lims = [];
-    for (const i of $("tSaldo").querySelectorAll("input:not(:disabled)")) {
+    for (const i of $("tSaldo").querySelectorAll("input[data-e]:not(:disabled)")) {
       if (i.value.trim() === "") continue; const e = i.dataset.e;
       if (i.dataset.l) lims.push({ empresa: e, valor: parse(i.value), atualizado_por: ctx.user.id, atualizado_em: agora });
       else { const v = parse(i.value); if (SMETA[e]?.[i.dataset.b] && +SMETA[e][i.dataset.b].saldo === v) continue; rows.push({ empresa: e, banco: i.dataset.b, saldo: v, atualizado_por: ctx.user.id, atualizado_em: agora }); }
