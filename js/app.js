@@ -1,18 +1,19 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210131206";
-import { $, esc, ymd } from "./util.js?v=20261210131206";
-import { telaPagamentos } from "./pagamentos.js?v=20261210131206";
-import { telaAdmin } from "./admin.js?v=20261210131206";
-import { telaFluxo } from "./fluxo.js?v=20261210131206";
-import { telaContas } from "./contas.js?v=20261210131206";
-import { telaSugestoes } from "./sugestoes.js?v=20261210131206";
-import { telaEndiv } from "./endiv.js?v=20261210131206";
-import { telaFechamento } from "./fechamento.js?v=20261210131206";
-import { telaDre } from "./dre.js?v=20261210131206";
-import { telaAtendimento } from "./atendimento.js?v=20261210131206";
-import { telaCobranca } from "./cobranca.js?v=20261210131206";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210131206";
-import { abrirBusca } from "./busca.js?v=20261210131206";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210133109";
+import { $, esc, ymd } from "./util.js?v=20261210133109";
+import { telaPagamentos } from "./pagamentos.js?v=20261210133109";
+import { telaAdmin } from "./admin.js?v=20261210133109";
+import { telaFluxo } from "./fluxo.js?v=20261210133109";
+import { telaContas } from "./contas.js?v=20261210133109";
+import { telaSugestoes } from "./sugestoes.js?v=20261210133109";
+import { telaEndiv } from "./endiv.js?v=20261210133109";
+import { telaFechamento } from "./fechamento.js?v=20261210133109";
+import { telaDre } from "./dre.js?v=20261210133109";
+import { telaAtendimento } from "./atendimento.js?v=20261210133109";
+import { telaCobranca } from "./cobranca.js?v=20261210133109";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210133109";
+import { abrirBusca } from "./busca.js?v=20261210133109";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210133109";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -86,7 +87,7 @@ function trocarSenha(obrigatoria) {
 const GRUPOS = [
   { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"] },
   { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca"] },
-  { id: "os", nome: "Ordens de Serviço", mods: [] },
+  { id: "os", nome: "Ordens de Serviço", mods: ["solicitacoes", "vouchers"] },
 ];
 function menu(links, atual, ico) {
   const a = ([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`;
@@ -111,6 +112,8 @@ function casca(atual) {
   if (podeVer("atendimento")) links.push(["atendimento", "Atendimento (lab)", "M4 13a8 8 0 0 1 16 0M4 13v3a2 2 0 0 0 2 2h1v-6H6M20 13v3a2 2 0 0 1-2 2h-1v-6h1"]);
   if (podeVer("cobranca")) links.push(["cobranca", "Cobrança (lab)", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6"]);
   if (ctx.perfil.admin || podeVer("comentarios")) links.push(["comentarios", 'Comentários <span class="navb" id="navCmt" style="display:none"></span>', "M4 5h16v11H8l-4 4z"]);
+  if (veSolicitacoes()) links.push(["solicitacoes", "Solicitações", "M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21h.01M18 21h.01"]);
+  if (veVouchers()) links.push(["vouchers", "Vouchers", "M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM13 7v12"]);
   if (podeVer("sugestoes")) links.push(["sugestoes", "Sugestões", "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -119,14 +122,14 @@ function casca(atual) {
       <div class="brand"><img src="img/logo-branco.png" alt="Goldmix" class="logo"><span>Financeiro</span></div>
       <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
       <div class="sideNav" id="sideNav">
-        <form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>
+        ${ctx.perfil.admin || ["pagamentos", "contas", "fluxo", "fechamento"].some((m) => podeVer(m)) ? '<form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>' : ""}
         <nav>${menu(links, atual, ico)}</nav>
         <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
       </div>
     </aside>
     <main id="main"></main></div>${VER_COMO ? `<div class="vercomo" role="status">👁 Você está vendo o sistema como <b>${esc(ctx.perfil.nome)}</b> — só o que essa pessoa vê. Somente leitura. <button type="button" id="bSairVC">Voltar para o meu acesso</button></div>` : ""}`;
   if (VER_COMO) { document.body.classList.add("emVerComo"); $("bSairVC").onclick = sairVerComo; }
-  $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
+  if ($("fBusca")) $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
   $("bSair").onclick = async () => { sessionStorage.removeItem("ver_como"); await sb.auth.signOut(); location.hash = ""; location.reload(); };
   if ($("bSenha")) $("bSenha").onclick = () => trocarSenha(false);
   for (const d of document.querySelectorAll("nav details.grupo")) d.addEventListener("toggle", () => {
@@ -141,8 +144,8 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "comentarios", "sugestoes", "admin"].find((k) => ok[k]) || "";
+  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "sugestoes", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
@@ -156,6 +159,8 @@ function rota() {
   else if (r === "atendimento") telaAtendimento(main);
   else if (r === "cobranca") telaCobranca(main);
   else if (r === "comentarios") telaComentarios(main);
+  else if (r === "solicitacoes") telaSolicitacoes(main);
+  else if (r === "vouchers") telaVouchers(main);
   else telaFluxo(main);
 }
 

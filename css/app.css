@@ -306,3 +306,48 @@ body.emVerComo main{padding-bottom:64px}
 .papadd label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .papadd select,.papadd input[type=date]{min-height:40px;font-size:15px}
 .papadd .chk{display:flex;align-items:center;gap:6px;min-height:40px}
+/* Ordens de Serviço (Solicitações / Vouchers) */
+.osfil{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.osfil input[type=search]{flex:1 1 240px}
+.osfil .dd{display:flex;gap:6px;align-items:center}.osfil .dd input{min-height:40px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+.chips button{min-height:36px;padding:4px 12px;font-size:14px;border-radius:99px;font-weight:500}
+.chips button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
+.chips .cnt{display:inline-block;min-width:20px;padding:0 6px;border-radius:99px;background:var(--soft);color:var(--mute);font-size:12px;margin-left:4px}
+.chips button[aria-pressed=true] .cnt{background:rgba(255,255,255,.2);color:#fff}
+.chips button.temVez{border-color:var(--hot)}.chips button.temVez .cnt{background:var(--hot);color:#fff}
+.ostab td{vertical-align:top}
+.ostab tr.osrow{cursor:pointer}.ostab tr.osrow:hover td{background:var(--soft)}
+.osdesc{max-width:440px;white-space:normal}
+.osal{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.osal .tag{margin:0}
+.tag.vez{background:#000064;color:#fff}
+.tag.tp-compra{background:#eceefa;color:#000064}.tag.tp-pagamento{background:#e6f0d8;color:#3d6a12}.tag.tp-cartao{background:#fdf0dc;color:#8a4b00}
+.steps{display:inline-flex;gap:4px}.steps i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);display:inline-block}
+.steps i.on{background:var(--ok);border-color:var(--ok)}
+.osmot{margin-top:12px;padding:10px 12px;border-left:4px solid var(--hot);background:#fff;border-radius:6px}
+.osgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:12px}
+.osgrid .sel{user-select:all;word-break:break-all}
+.osetapas{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+.osetapas li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.osetapas li::before{content:"○";color:var(--mute);margin-right:8px}
+.osetapas li.on{border-color:#b9e2c9;background:#f1faf4}.osetapas li.on::before{content:"✔";color:var(--ok)}
+.osetapas li>span:first-child{flex:1}
+.anx{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.up span{display:inline-block;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-weight:600;font-size:14px;background:var(--card)}
+.up:focus-within span{outline:3px solid var(--hot)}
+.oshist{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}.oshist li{border-left:3px solid var(--line);padding-left:10px}
+.modal .card.osmodal{width:min(620px,100%);max-height:92vh;overflow:auto}
+.osmodal textarea,.pane textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;resize:vertical}
+.osform2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.osform2 .full{grid-column:1/-1}
+.osform2 label,.osform label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.osform{display:grid;gap:10px;margin-top:12px;max-width:420px}
+@media(max-width:600px){.osform2{grid-template-columns:minmax(0,1fr)}}
+.tipos{display:grid;gap:10px}
+.tipos button{display:grid;gap:4px;text-align:left;padding:14px 16px;font-weight:400}
+.tipos button b{font-size:17px;color:var(--navy)}.tipos button span{color:var(--mute);font-size:14px}
+.tipos button:hover{border-color:var(--navy)}
+header.hero button.pri{background:#fff;color:var(--navy);border-color:#fff}
+header.hero button:not(.pri){background:transparent;color:#fff;border-color:#4b4fa8}
+.osmodal .volta{justify-self:start}
+.osmodal label>span .mute,.osform2 label>span .mute{font-size:13px}
+.pane .ahead h3,.pane h3{font-family:"Space Grotesk",Inter,sans-serif}
