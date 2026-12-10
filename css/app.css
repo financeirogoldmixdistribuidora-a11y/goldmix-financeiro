@@ -298,3 +298,11 @@ body.emVerComo main{padding-bottom:64px}
 .relnext{height:46px;width:auto;display:block}
 .relesq .reltit{padding-left:16px;border-left:2px solid #d9dbe1;font-size:19px;line-height:46px}
 @media print{.relnext{height:42px}}
+/* Administração · papéis nas lojas (Ordens de Serviço) */
+.papeis{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:grid;gap:8px}
+.papeis h3{color:var(--navy)}
+.papt{max-width:720px}
+.papadd{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.papadd label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.papadd select,.papadd input[type=date]{min-height:40px;font-size:15px}
+.papadd .chk{display:flex;align-items:center;gap:6px;min-height:40px}

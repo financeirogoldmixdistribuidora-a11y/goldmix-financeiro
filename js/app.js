@@ -1,18 +1,18 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210114233";
-import { $, esc } from "./util.js?v=20261210114233";
-import { telaPagamentos } from "./pagamentos.js?v=20261210114233";
-import { telaAdmin } from "./admin.js?v=20261210114233";
-import { telaFluxo } from "./fluxo.js?v=20261210114233";
-import { telaContas } from "./contas.js?v=20261210114233";
-import { telaSugestoes } from "./sugestoes.js?v=20261210114233";
-import { telaEndiv } from "./endiv.js?v=20261210114233";
-import { telaFechamento } from "./fechamento.js?v=20261210114233";
-import { telaDre } from "./dre.js?v=20261210114233";
-import { telaAtendimento } from "./atendimento.js?v=20261210114233";
-import { telaCobranca } from "./cobranca.js?v=20261210114233";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210114233";
-import { abrirBusca } from "./busca.js?v=20261210114233";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210131206";
+import { $, esc, ymd } from "./util.js?v=20261210131206";
+import { telaPagamentos } from "./pagamentos.js?v=20261210131206";
+import { telaAdmin } from "./admin.js?v=20261210131206";
+import { telaFluxo } from "./fluxo.js?v=20261210131206";
+import { telaContas } from "./contas.js?v=20261210131206";
+import { telaSugestoes } from "./sugestoes.js?v=20261210131206";
+import { telaEndiv } from "./endiv.js?v=20261210131206";
+import { telaFechamento } from "./fechamento.js?v=20261210131206";
+import { telaDre } from "./dre.js?v=20261210131206";
+import { telaAtendimento } from "./atendimento.js?v=20261210131206";
+import { telaCobranca } from "./cobranca.js?v=20261210131206";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210131206";
+import { abrirBusca } from "./busca.js?v=20261210131206";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -25,7 +25,7 @@ function fetchVerComo(url, init = {}) {
   return fetch(url, init);
 }
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchVerComo, headers: VER_COMO ? { "x-ver-como": VER_COMO.id } : {} } });
-export const ctx = { user: null, perfil: null, perms: [], real: null };
+export const ctx = { user: null, perfil: null, perms: [], papeis: [], real: null };
 export function sairVerComo() { sessionStorage.removeItem("ver_como"); location.hash = "#/admin"; location.reload(); }
 
 // o que a pessoa pode ver/editar
@@ -169,13 +169,14 @@ async function iniciar() {
     ctx.real = { user: session.user, perfil: eu };
     ctx.user = { ...session.user, id: VER_COMO.id };
   }
-  const [{ data: perfil }, { data: perms }] = await Promise.all([
+  const [{ data: perfil }, { data: perms }, { data: papeis }] = await Promise.all([
     sb.from("usuarios").select("id,nome,email,admin,ativo,trocar_senha").eq("id", ctx.user.id).maybeSingle(),
     sb.from("permissoes").select("modulo,empresa,pode_editar").eq("usuario_id", ctx.user.id),
+    sb.from("os_papeis").select("local,papel,inicio,fim").eq("usuario_id", ctx.user.id), // papéis nas lojas (Ordens de Serviço)
   ]);
   if (VER_COMO && !perfil) { sessionStorage.removeItem("ver_como"); location.reload(); return; }
   if (!perfil || (!perfil.ativo && !VER_COMO)) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
-  ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || [];
+  ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || []; { const h = ymd(new Date()); ctx.papeis = (papeis || []).filter((r) => (!r.inicio || r.inicio <= h) && (!r.fim || r.fim >= h)); }
   rota();
 }
 

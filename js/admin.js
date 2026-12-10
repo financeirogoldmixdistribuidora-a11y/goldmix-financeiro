@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210114233";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210114233";
-import { $, esc, when, senhaAleatoria } from "./util.js?v=20261210114233";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210131206";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210131206";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210131206";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -33,14 +33,16 @@ export async function telaAdmin(main) {
 </div></section>`;
   $("nSenha").value = senhaAleatoria();
 
-  let U = [], P = [];
+  let U = [], P = [], PAP = [], LOC = [], semOS = false;
   async function carregar() {
-    const [u, p, s] = await Promise.all([
+    const [u, p, s, pa, lo] = await Promise.all([
       sb.from("usuarios").select("*").order("nome"),
       sb.from("permissoes").select("*"),
       sb.from("sincronizacoes").select("*").order("em", { ascending: false }).limit(12),
+      sb.from("os_papeis").select("*").order("criado_em"),
+      sb.from("os_locais").select("*").order("ordem"),
     ]);
-    U = u.data || []; P = p.data || [];
+    U = u.data || []; P = p.data || []; PAP = pa.data || []; LOC = lo.data || []; semOS = !!lo.error;
     renderLista();
     $("tSync").innerHTML = `<thead><tr><th>Quando</th><th class="l">Dados</th><th>Linhas</th><th class="l">Situação</th></tr></thead><tbody>` +
       (s.data || []).map((r) => `<tr><td>${when(r.em)}</td><td class="l">${r.tabela === "titulos_pagar" ? "Títulos a pagar" : r.tabela === "caixas_internos" ? "Caixas internos" : esc(r.tabela)}</td><td>${r.linhas ?? ""}</td><td class="l">${r.ok ? '<span class="tag ok">ok</span>' : '<span class="tag hot">erro</span> ' + esc(r.mensagem || "")}</td></tr>`).join("") + "</tbody>";
@@ -54,8 +56,31 @@ export async function telaAdmin(main) {
       ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead><tbody>${
         MODULOS.map(([m, mn]) => { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>
         <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button><button type="button" class="link" data-und>${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "Ocultar unidades" : "Definir por unidade"}</button></div>`}
+      ${papeisHtml(u)}
       <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}${u.id === ctx.user.id ? "" : `<button data-act="vercomo" title="Abre o sistema com as permissões desta pessoa, para conferir o que ela vê (somente leitura)">👁 Ver como ${esc(u.nome.split(" ")[0])}</button>`}<span class="msg" data-msg></span></div>
     </details>`).join("") || '<p class="mute">Ninguém cadastrado.</p>';
+  }
+
+  /* Papéis nas lojas (Ordens de Serviço): operadora de caixa, gerente, solicitante. Valem por local e podem ter período
+     (substituto de gerente nas folgas/férias: preencha de/até e o acesso entra e sai sozinho). */
+  const PAPEL = { operadora: "Operadora de caixa", gerente: "Gerente", solicitante: "Solicitante" };
+  const hoje = ymd(new Date());
+  const locNome = (c) => (LOC.find((l) => l.codigo === c) || { nome: c }).nome;
+  const vigente = (r) => (!r.inicio || r.inicio <= hoje) && (!r.fim || r.fim >= hoje);
+  function papeisHtml(u) {
+    if (semOS) return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3><p class="mute">Falta rodar o arquivo 18 no Supabase.</p></div>`;
+    const meus = PAP.filter((r) => r.usuario_id === u.id);
+    return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3>
+      <p class="mute">Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
+      ${meus.length ? `<div class="scroll"><table class="nosort papt"><thead><tr><th>Local</th><th class="l">Papel</th><th class="l">Período</th><th class="l">Situação</th><th></th></tr></thead><tbody>${meus.map((r) => `<tr><td>${esc(locNome(r.local))}</td><td class="l">${esc(PAPEL[r.papel])}${r.substituto ? ' <span class="tag">substituto</span>' : ""}</td><td class="l">${r.inicio || r.fim ? `${r.inicio ? dmy(r.inicio) : "…"} até ${r.fim ? dmy(r.fim) : "…"}` : "sem prazo"}</td><td class="l">${vigente(r) ? '<span class="tag ok">valendo</span>' : r.fim && r.fim < hoje ? '<span class="tag">encerrado</span>' : '<span class="tag warn">começa depois</span>'}</td><td><button type="button" class="link" data-act="papDel" data-id="${r.id}">remover</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum papel nas lojas.</p>'}
+      <div class="papadd">
+        <label>Local<select data-p="local">${LOC.filter((l) => l.ativo).map((l) => `<option value="${l.codigo}">${esc(l.nome)}</option>`).join("")}</select></label>
+        <label>Papel<select data-p="papel">${Object.entries(PAPEL).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
+        <label>De <span class="mute">(opcional)</span><input type="date" data-p="inicio"></label>
+        <label>Até <span class="mute">(opcional)</span><input type="date" data-p="fim"></label>
+        <label class="chk"><input type="checkbox" data-p="substituto"> Substituto</label>
+        <button type="button" data-act="papAdd">Adicionar papel</button>
+      </div></div>`;
   }
 
   // atalhos: uma linha (módulo) em todas as unidades, ou tudo de uma vez
@@ -92,6 +117,19 @@ export async function telaAdmin(main) {
         }
         P = P.filter((p) => p.usuario_id !== uid).concat(linhas);
         say("Permissões salvas. Valem no próximo acesso (ou ao recarregar a página).");
+      } else if (act === "papAdd") {
+        const g = (k) => box.querySelector(`[data-p="${k}"]`);
+        const r = { usuario_id: uid, local: g("local").value, papel: g("papel").value, inicio: g("inicio").value || null, fim: g("fim").value || null, substituto: g("substituto").checked };
+        if (r.inicio && r.fim && r.fim < r.inicio) throw new Error("A data final é antes da inicial.");
+        if (r.substituto && !r.fim) throw new Error("Para substituto, informe até quando vale (o acesso sai sozinho nessa data).");
+        if (PAP.some((x) => x.usuario_id === uid && x.local === r.local && x.papel === r.papel && !x.inicio && !x.fim && !r.inicio && !r.fim)) throw new Error("Esta pessoa já tem este papel neste local.");
+        const { data, error } = await sb.from("os_papeis").insert(r).select().single(); if (error) throw error;
+        PAP.push(data); renderLista(); reabrir(uid, "Papel adicionado."); return;
+      } else if (act === "papDel") {
+        const r = PAP.find((x) => String(x.id) === ev.target.dataset.id);
+        if (!confirm(`Remover o papel ${PAPEL[r.papel]} em ${locNome(r.local)} de ${u.nome}?`)) { ev.target.disabled = false; return; }
+        const { error } = await sb.from("os_papeis").delete().eq("id", r.id); if (error) throw error;
+        PAP = PAP.filter((x) => x !== r); renderLista(); reabrir(uid, "Papel removido."); return;
       } else if (act === "senha") {
         const nova = senhaAleatoria();
         if (!confirm(`Definir uma nova senha provisória para ${u.nome}?`)) { ev.target.disabled = false; return; }
@@ -107,13 +145,19 @@ export async function telaAdmin(main) {
     ev.target.disabled = false;
   });
 
+  // depois de redesenhar, deixa aberta a pessoa que estava sendo editada
+  function reabrir(uid, texto) {
+    const b = $("uLista").querySelector(`details[data-u="${uid}"]`); if (!b) return;
+    b.open = true; const m = b.querySelector("[data-msg]"); m.className = "msg"; m.textContent = texto;
+  }
+
   $("fNovo").onsubmit = async (e) => {
     e.preventDefault();
     const m = $("nMsg"); m.className = "msg"; m.textContent = "Criando…";
     const nome = $("nNome").value.trim(), email = $("nEmail").value.trim(), senha = $("nSenha").value;
     try {
       await chamar({ acao: "criar", nome, email, senha, admin: $("nAdmin").checked });
-      m.textContent = `Acesso criado para ${nome}. E-mail: ${email} · senha provisória: ${senha}. Agora abra o nome dela(e) abaixo e libere os módulos e empresas.`;
+      m.textContent = `Acesso criado para ${nome}. E-mail: ${email} · senha provisória: ${senha}. Agora abra o nome dela(e) abaixo e libere os módulos e empresas (ou, para quem só abre OS, o papel na loja).`;
       $("fNovo").reset(); $("nSenha").value = senhaAleatoria();
       await carregar();
     } catch (err) { m.className = "msg err"; m.textContent = err.message; }
