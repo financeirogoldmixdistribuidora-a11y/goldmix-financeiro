@@ -1,20 +1,32 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261209175833";
-import { $, esc } from "./util.js?v=20261209175833";
-import { telaPagamentos } from "./pagamentos.js?v=20261209175833";
-import { telaAdmin } from "./admin.js?v=20261209175833";
-import { telaFluxo } from "./fluxo.js?v=20261209175833";
-import { telaContas } from "./contas.js?v=20261209175833";
-import { telaSugestoes } from "./sugestoes.js?v=20261209175833";
-import { telaEndiv } from "./endiv.js?v=20261209175833";
-import { telaFechamento } from "./fechamento.js?v=20261209175833";
-import { telaDre } from "./dre.js?v=20261209175833";
-import { telaAtendimento } from "./atendimento.js?v=20261209175833";
-import { telaCobranca } from "./cobranca.js?v=20261209175833";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261209175833";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210095317";
+import { $, esc } from "./util.js?v=20261210095317";
+import { telaPagamentos } from "./pagamentos.js?v=20261210095317";
+import { telaAdmin } from "./admin.js?v=20261210095317";
+import { telaFluxo } from "./fluxo.js?v=20261210095317";
+import { telaContas } from "./contas.js?v=20261210095317";
+import { telaSugestoes } from "./sugestoes.js?v=20261210095317";
+import { telaEndiv } from "./endiv.js?v=20261210095317";
+import { telaFechamento } from "./fechamento.js?v=20261210095317";
+import { telaDre } from "./dre.js?v=20261210095317";
+import { telaAtendimento } from "./atendimento.js?v=20261210095317";
+import { telaCobranca } from "./cobranca.js?v=20261210095317";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210095317";
+import { abrirBusca } from "./busca.js?v=20261210095317";
 
-export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-export const ctx = { user: null, perfil: null, perms: [] };
+/* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
+   x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
+export const VER_COMO = (() => { try { const v = JSON.parse(sessionStorage.getItem("ver_como") || "null"); return v && /^[0-9a-f-]{36}$/.test(v.id) ? v : null; } catch { return null; } })();
+const LEITURA_OK = /\/rpc\/(nomes_usuarios|buscar_valor)\b/;
+function fetchVerComo(url, init = {}) {
+  const u = String(url), m = (init.method || "GET").toUpperCase();
+  if (VER_COMO && ((u.includes("/rest/v1/") && !["GET", "HEAD"].includes(m) && !LEITURA_OK.test(u)) || u.includes("/functions/v1/")))
+    return Promise.resolve(new Response(JSON.stringify({ message: "Modo \"Ver como\": somente leitura. Nada foi gravado.", code: "VER_COMO" }), { status: 403, headers: { "Content-Type": "application/json" } }));
+  return fetch(url, init);
+}
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchVerComo, headers: VER_COMO ? { "x-ver-como": VER_COMO.id } : {} } });
+export const ctx = { user: null, perfil: null, perms: [], real: null };
+export function sairVerComo() { sessionStorage.removeItem("ver_como"); location.hash = "#/admin"; location.reload(); }
 
 // o que a pessoa pode ver/editar
 export const podeVer = (mod, emp) => ctx.perfil?.admin || ctx.perms.some((p) => p.modulo === mod && (!emp || p.empresa === emp));
@@ -88,13 +100,16 @@ function casca(atual) {
       <div class="brand"><img src="img/logo-branco.png" alt="Goldmix" class="logo"><span>Financeiro</span></div>
       <button class="menuBtn" id="bMenu" aria-expanded="false" aria-controls="sideNav">Menu</button>
       <div class="sideNav" id="sideNav">
+        <form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>
         <nav>${links.map(([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`).join("")}</nav>
-        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div><button id="bSenha">Trocar senha</button><button id="bSair">Sair</button></div>
+        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
       </div>
     </aside>
-    <main id="main"></main></div>`;
-  $("bSair").onclick = async () => { await sb.auth.signOut(); location.hash = ""; telaLogin(); };
-  $("bSenha").onclick = () => trocarSenha(false);
+    <main id="main"></main></div>${VER_COMO ? `<div class="vercomo" role="status">👁 Você está vendo o sistema como <b>${esc(ctx.perfil.nome)}</b> — só o que essa pessoa vê. Somente leitura. <button type="button" id="bSairVC">Voltar para o meu acesso</button></div>` : ""}`;
+  if (VER_COMO) { document.body.classList.add("emVerComo"); $("bSairVC").onclick = sairVerComo; }
+  $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
+  $("bSair").onclick = async () => { sessionStorage.removeItem("ver_como"); await sb.auth.signOut(); location.hash = ""; location.reload(); };
+  if ($("bSenha")) $("bSenha").onclick = () => trocarSenha(false);
   $("bMenu").onclick = () => { const o = $("side").classList.toggle("open"); $("bMenu").setAttribute("aria-expanded", o); };
   return $("main");
 }
@@ -125,16 +140,24 @@ async function iniciar() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return telaLogin();
   ctx.user = session.user;
+  if (VER_COMO) {
+    const { data: eu } = await sb.from("usuarios").select("id,nome,admin,ativo").eq("id", session.user.id).maybeSingle();
+    if (!eu?.admin || !eu.ativo) { sessionStorage.removeItem("ver_como"); location.reload(); return; }
+    ctx.real = { user: session.user, perfil: eu };
+    ctx.user = { ...session.user, id: VER_COMO.id };
+  }
   const [{ data: perfil }, { data: perms }] = await Promise.all([
     sb.from("usuarios").select("id,nome,email,admin,ativo,trocar_senha").eq("id", ctx.user.id).maybeSingle(),
     sb.from("permissoes").select("modulo,empresa,pode_editar").eq("usuario_id", ctx.user.id),
   ]);
-  if (!perfil || !perfil.ativo) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
-  ctx.perfil = perfil; ctx.perms = perms || [];
+  if (VER_COMO && !perfil) { sessionStorage.removeItem("ver_como"); location.reload(); return; }
+  if (!perfil || (!perfil.ativo && !VER_COMO)) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
+  ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || [];
   rota();
 }
 
 window.addEventListener("hashchange", rota);
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { const i = document.getElementById("iBusca"); if (i) { e.preventDefault(); i.focus(); i.select(); } } });
 // qualquer erro aparece na tela (para sabermos o que houve no computador de quem usa)
 function avisoErro(msg) {
   let b = document.getElementById("errBox");

@@ -1,8 +1,9 @@
-import { sb, ctx } from "./app.js?v=20261209175833";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261209175833";
-import { $, esc, when, senhaAleatoria } from "./util.js?v=20261209175833";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210095317";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210095317";
+import { $, esc, when, senhaAleatoria } from "./util.js?v=20261210095317";
 
 async function chamar(corpo) {
+  if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
   const { data: { session } } = await sb.auth.getSession();
   const r = await fetch(SUPABASE_URL + "/functions/v1/usuarios", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(corpo) });
   const j = await r.json().catch(() => ({}));
@@ -53,7 +54,7 @@ export async function telaAdmin(main) {
       ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead><tbody>${
         MODULOS.map(([m, mn]) => { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>
         <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button><button type="button" class="link" data-und>${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "Ocultar unidades" : "Definir por unidade"}</button></div>`}
-      <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}<span class="msg" data-msg></span></div>
+      <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}${u.id === ctx.user.id ? "" : `<button data-act="vercomo" title="Abre o sistema com as permissões desta pessoa, para conferir o que ela vê (somente leitura)">👁 Ver como ${esc(u.nome.split(" ")[0])}</button>`}<span class="msg" data-msg></span></div>
     </details>`).join("") || '<p class="mute">Ninguém cadastrado.</p>';
   }
 
@@ -75,6 +76,7 @@ export async function telaAdmin(main) {
     const act = ev.target.dataset.act; if (!act) return;
     const box = ev.target.closest("details"), uid = box.dataset.u, u = U.find((x) => x.id === uid), msg = box.querySelector("[data-msg]");
     const say = (t, err) => { msg.textContent = t; msg.className = "msg" + (err ? " err" : ""); };
+    if (act === "vercomo") { sessionStorage.setItem("ver_como", JSON.stringify({ id: uid, nome: u.nome })); location.hash = ""; location.reload(); return; }
     ev.target.disabled = true;
     try {
       if (act === "salvar") {

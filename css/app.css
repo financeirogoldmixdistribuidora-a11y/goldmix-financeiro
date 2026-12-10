@@ -270,3 +270,15 @@ table.reltab{width:100%}table.reltab td,table.reltab th{padding:5px 8px;font-siz
 #errBox{position:fixed;right:16px;bottom:16px;z-index:50;max-width:520px;background:#fff3f0;border:2px solid #f14925;color:#7a1c08;border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.2);font-size:14px}#errBox code{font-size:12px;word-break:break-all}
 tr.fora td{opacity:.5;text-decoration:line-through}tr.fora td:first-child{text-decoration:none;opacity:1}#tCov input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0}
 tr.cartrow td{background:#f7f7fb;border-top:2px solid var(--line)}
+/* busca geral */
+.busca{margin:6px 0 10px}.busca input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff}
+.busca input::placeholder{color:rgba(255,255,255,.75)}.busca input:focus{background:#fff;color:#111;outline:2px solid var(--orange,#f39200)}
+#ovBusca .pane{max-height:92vh;overflow:auto}
+#ovBusca .seg{position:static;display:inline-flex;border:1px solid #ccd;border-radius:8px;overflow:hidden}
+#ovBusca .seg button{border:0;border-radius:0}#ovBusca .seg button[aria-pressed=true]{background:var(--navy);color:#fff}
+#bTab tfoot td{font-weight:400;border-top:2px solid #ccd}
+/* ver como */
+.vercomo{position:fixed;left:0;right:0;bottom:0;z-index:20;background:#f39200;color:#111;padding:10px 16px;font-size:15px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
+.vercomo button{background:#fff;border:1px solid #111;font-weight:600}
+body.emVerComo main{padding-bottom:64px}
+@media print{.vercomo,.busca{display:none}}
