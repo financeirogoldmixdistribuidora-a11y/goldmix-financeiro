@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210144606";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210144606";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210144606";
-import { botaoCmt } from "./comentarios.js?v=20261210144606";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210145227";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210145227";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210145227";
+import { botaoCmt } from "./comentarios.js?v=20261210145227";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -220,7 +220,7 @@ export async function telaPagamentos(main) {
     // total das contas marcadas e quanto fica depois das despesas do lote (atualiza ao marcar/desmarcar títulos ou contas)
     for (const el of document.querySelectorAll("[data-tot]")) {
       const k = el.dataset.tot, t = salTot(k) + (CONTA.Limite ? lim(k) : 0), p = sumBy(L, k), fica = t - p;
-      el.innerHTML = `<b class="${t < 0 ? "neg" : ""}">${fmt(t)}</b>${p ? `<div class="adj apos ${fica < 0 ? "neg" : ""}" title="Contas marcadas menos as despesas do lote (o que está marcado em &quot;Dá para pagar o lote?&quot;)">−${fmt(p)} lote → fica ${fmt(fica)}</div>` : ""}`;
+      el.innerHTML = `<b class="${fica < 0 ? "neg" : ""}" title="Contas marcadas (já com as transferências) ${fmt(t)} − despesas do lote ${fmt(p)}">${fmt(fica)}</b>`;
     }
     const nomesC = [...BCO, "Limite"].filter((b) => CONTA[b]);
     if ($("contasTxt")) $("contasTxt").textContent = nomesC.length ? `Considerando no cálculo: ${nomesC.join(" + ")}` : "Nenhuma conta marcada: marque no título da tabela quais contas entram no cálculo.";
@@ -361,7 +361,7 @@ export async function telaPagamentos(main) {
       return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}</td>`;
     };
     const thc = (b) => `<th class="${CONTA[b] ? "" : "off"}"><label class="contachk" title="Marque para considerar no cálculo do lote"><input type="checkbox" data-conta="${b}" ${CONTA[b] ? "checked" : ""}> ${b}</label></th>`;
-    $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map(thc).join("")}${thc("Limite")}<th>Total considerado</th></tr></thead><tbody>` +
+    $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map(thc).join("")}${thc("Limite")}<th title="Contas marcadas, já com as transferências, menos as despesas do lote">Fica após o lote</th></tr></thead><tbody>` +
       EMPV.map(([k, n]) => `<tr><td>${esc(short(k))}</td>${BCO.map((b) => cell(k, b)).join("")}<td><input inputmode="decimal" data-e="${k}" data-l="1" value="${k in LIM ? fmt(lim(k)) : ""}" placeholder="0,00" aria-label="${esc(n)} limite" ${ctx.perfil.admin ? "" : "disabled title='Só a administradora altera limites'"}></td><td data-tot="${k}"></td></tr>`).join("") + `</tbody>`;
     let ult = null; for (const e in SMETA) for (const b in SMETA[e]) { const r = SMETA[e][b]; if (!ult || r.atualizado_em > ult.atualizado_em) ult = r; }
     const cxEm = Object.values(CX)[0]?.sincronizado_em;

@@ -1,19 +1,19 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210144606";
-import { $, esc, ymd } from "./util.js?v=20261210144606";
-import { telaPagamentos } from "./pagamentos.js?v=20261210144606";
-import { telaAdmin } from "./admin.js?v=20261210144606";
-import { telaFluxo } from "./fluxo.js?v=20261210144606";
-import { telaContas } from "./contas.js?v=20261210144606";
-import { telaSugestoes } from "./sugestoes.js?v=20261210144606";
-import { telaEndiv } from "./endiv.js?v=20261210144606";
-import { telaFechamento } from "./fechamento.js?v=20261210144606";
-import { telaDre } from "./dre.js?v=20261210144606";
-import { telaAtendimento } from "./atendimento.js?v=20261210144606";
-import { telaCobranca } from "./cobranca.js?v=20261210144606";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210144606";
-import { abrirBusca } from "./busca.js?v=20261210144606";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210144606";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210145227";
+import { $, esc, ymd } from "./util.js?v=20261210145227";
+import { telaPagamentos } from "./pagamentos.js?v=20261210145227";
+import { telaAdmin } from "./admin.js?v=20261210145227";
+import { telaFluxo } from "./fluxo.js?v=20261210145227";
+import { telaContas } from "./contas.js?v=20261210145227";
+import { telaSugestoes } from "./sugestoes.js?v=20261210145227";
+import { telaEndiv } from "./endiv.js?v=20261210145227";
+import { telaFechamento } from "./fechamento.js?v=20261210145227";
+import { telaDre } from "./dre.js?v=20261210145227";
+import { telaAtendimento } from "./atendimento.js?v=20261210145227";
+import { telaCobranca } from "./cobranca.js?v=20261210145227";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210145227";
+import { abrirBusca } from "./busca.js?v=20261210145227";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210145227";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
