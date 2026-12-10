@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210143447";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210143447";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210143447";
-import { botaoCmt } from "./comentarios.js?v=20261210143447";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261210144137";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261210144137";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261210144137";
+import { botaoCmt } from "./comentarios.js?v=20261210144137";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -213,6 +213,13 @@ export async function telaPagamentos(main) {
       rws.map((r) => `<tr><td class="l"><button class="link" data-cov="${r.k}" aria-expanded="${abertoCov.has(r.k)}">${abertoCov.has(r.k) ? "▾" : "▸"} ${esc(r.n)}</button>${foraTxt(doLote().filter((t) => t.e === r.k && FORA.has(t.id)))}</td>${td(r.s)}${td(r.p)}${td(r.sf)}<td class="l">${sit(r)}</td></tr>` + (abertoCov.has(r.k) ? escolha(r.k) : "")).join("") +
       `<tr class="cartrow"><td class="l"><button class="link" data-cov="CART" aria-expanded="${abertoCov.has("CART")}">${abertoCov.has("CART") ? "▾" : "▸"} Cartões do mês (todas as empresas)</button>${foraTxt(cartFora)}</td><td></td><td><button class="link" data-card="ALL" title="Ver detalhes dos cartões">${fmt(cT)}</button></td>${td(-cT)}<td class="l mute">sai do total do grupo</td></tr>` + (abertoCov.has("CART") ? cartoesEscolha() : "") +
       `</tbody><tfoot><tr><td>Total</td>${td(T.s)}${td(T.p + cT)}${td(T.sf)}<td class="l">${sit(T)}</td></tr></tfoot>`;
+    // embaixo do Itaú: quanto fica depois de lançar as despesas do lote (atualiza ao marcar/desmarcar títulos)
+    const nd = needs();
+    for (const el of document.querySelectorAll("[data-apos]")) {
+      const k = el.dataset.apos, p = nd[k]?.["Itaú"] || 0, fica = sal(k, "Itaú") - p;
+      el.textContent = p ? `−${fmt(p)} lote → fica ${fmt(fica)}` : "";
+      el.className = "adj apos " + (fica < 0 ? "neg" : "");
+    }
     renderVenc(); renderAreas(); renderSug(); renderHist();
     if ($("ov").classList.contains("on")) renderCards();
   }
@@ -347,7 +354,7 @@ export async function telaPagamentos(main) {
       if (b === "Caixa interno") return `<td><input value="${fmt(sal(k, b))}" disabled title="${esc(cxTip(k))}" aria-label="Caixa interno ${esc(k)}"></td>`;
       const has = S[k] && b in S[k];
       const aj = ajusteTransf(k, b);
-      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}</td>`;
+      return `<td><input inputmode="decimal" data-e="${k}" data-b="${b}" value="${has ? fmt(S[k][b]) : ""}" placeholder="0,00" aria-label="${esc(empName(k))} ${b}" ${edit(k) ? "" : "disabled"}>${aj ? `<div class="adj ${aj < 0 ? "neg" : "pos"}" title="Transferências registradas depois deste saldo">${aj > 0 ? "+" : "−"}${fmt(Math.abs(aj))} transf. → ${fmt(sal(k, b))}</div>` : ""}${b === "Itaú" ? `<div class="adj apos" data-apos="${k}" title="Saldo do Itaú depois de pagar as despesas do lote (o que está marcado em &quot;Dá para pagar o lote?&quot;)"></div>` : ""}</td>`;
     };
     $("tSaldo").innerHTML = `<thead><tr><th>Empresa</th>${BCO.map((b) => `<th>${b}</th>`).join("")}<th>Limite</th><th>Total</th></tr></thead><tbody>` +
       EMPV.map(([k, n]) => `<tr><td>${esc(short(k))}</td>${BCO.map((b) => cell(k, b)).join("")}<td><input inputmode="decimal" data-e="${k}" data-l="1" value="${k in LIM ? fmt(lim(k)) : ""}" placeholder="0,00" aria-label="${esc(n)} limite" ${ctx.perfil.admin ? "" : "disabled title='Só a administradora altera limites'"}></td><td class="${salTot(k) < 0 ? "neg" : ""}"><b>${fmt(salTot(k))}</b></td></tr>`).join("") + `</tbody>`;

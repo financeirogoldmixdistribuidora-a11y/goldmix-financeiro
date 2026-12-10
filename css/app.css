@@ -382,3 +382,4 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .perm tr.pgh .seta{display:inline-block;transition:transform .15s}
 .perm tbody.aberto tr.pgh .seta{transform:rotate(90deg)}
 .perm tbody.pgrp.aberto tr:not(.pgh) td:first-child{padding-left:28px}
+.adj.apos{color:var(--navy);font-weight:600}.adj.apos.neg{color:var(--hot)}
