@@ -371,3 +371,14 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .cmtexec textarea{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;resize:vertical;width:100%}
 .osfil select{max-width:230px}
 .osfil input[type=search]{flex:1 1 200px}
+/* Administração: permissões em blocos */
+.perm tbody.pgrp tr:not(.pgh){display:none}
+.perm tbody.pgrp.aberto tr:not(.pgh){display:table-row}
+.perm tr.pgh th{padding:0;border-bottom:1px solid var(--line);text-align:left}
+.perm tr.pgh button{all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;padding:12px 10px;cursor:pointer;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--navy)}
+.perm tr.pgh button .mute{text-transform:none;letter-spacing:0;font-weight:500}
+.perm tr.pgh button:hover{background:var(--soft)}
+.perm tr.pgh button:focus-visible{outline:3px solid var(--hot)}
+.perm tr.pgh .seta{display:inline-block;transition:transform .15s}
+.perm tbody.aberto tr.pgh .seta{transform:rotate(90deg)}
+.perm tbody.pgrp.aberto tr:not(.pgh) td:first-child{padding-left:28px}

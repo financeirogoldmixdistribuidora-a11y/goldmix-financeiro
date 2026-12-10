@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210142740";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210142740";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210142740";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210143447";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210143447";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210143447";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -50,11 +50,24 @@ export async function telaAdmin(main) {
 
   const nivel = (uid, mod, emp) => { const p = P.find((x) => x.usuario_id === uid && x.modulo === mod && x.empresa === emp); return p ? (p.pode_editar ? "editar" : "ver") : ""; };
 
+  // permissões em blocos (como no menu): clique no bloco para abrir/fechar
+  const GPERM = [["fin", "Financeiro", ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"]], ["atd", "Atendimento", ["atendimento", "cobranca"]],
+    ["os", "Ordens de Serviço", ["os_aprovar", "solicitacoes", "vouchers", "caixa", "prestacao"]], ["ger", "Geral", ["comentarios", "sugestoes"]]];
+  const abertos = new Set(); // "uid|grupo"
+  function linhaPerm(u, m, mn) { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }
+  function gruposPerm(u) {
+    const usados = new Set(GPERM.flatMap((g) => g[2]));
+    const grupos = [...GPERM, ["out", "Outros", MODULOS.map(([m]) => m).filter((m) => !usados.has(m))]].filter((g) => g[2].length);
+    return grupos.map(([g, gn, mods]) => {
+      const lib = mods.filter((m) => EMP.some(([k]) => nivel(u.id, m, k))).length, ab = abertos.has(u.id + "|" + g);
+      return `<tbody class="pgrp ${ab ? "aberto" : ""}" data-g="${g}"><tr class="pgh"><th colspan="${2 + EMP.length}"><button type="button" data-grp="${g}" aria-expanded="${ab}"><span class="seta">▸</span> ${gn} <span class="mute">· ${lib ? `${lib} de ${mods.length} liberado${lib > 1 ? "s" : ""}` : "nada liberado"}</span></button></th></tr>${
+        mods.map((m) => linhaPerm(u, m, (MODULOS.find((x) => x[0] === m) || [m, m])[1])).join("")}</tbody>`;
+    }).join("");
+  }
   function renderLista() {
     $("uLista").classList.remove("mute");
     $("uLista").innerHTML = U.map((u) => `<details data-u="${u.id}"><summary><b>${esc(u.nome)}</b><span class="mute">${esc(u.email)}</span>${u.admin ? '<span class="tag ok">administrador</span>' : ""}${u.ativo ? "" : '<span class="tag hot">desativado</span>'}${u.trocar_senha ? '<span class="tag">aguardando 1º acesso</span>' : ""}</summary>
-      ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead><tbody>${
-        MODULOS.map(([m, mn]) => { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>
+      ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm nosort ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead>${gruposPerm(u)}</table></div>
         <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button><button type="button" class="link" data-und>${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "Ocultar unidades" : "Definir por unidade"}</button></div>`}
       ${papeisHtml(u)}
       <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}${u.id === ctx.user.id ? "" : `<button data-act="vercomo" title="Abre o sistema com as permissões desta pessoa, para conferir o que ela vê (somente leitura)">👁 Ver como ${esc(u.nome.split(" ")[0])}</button>`}<span class="msg" data-msg></span></div>
@@ -72,13 +85,13 @@ export async function telaAdmin(main) {
     const meus = PAP.filter((r) => r.usuario_id === u.id);
     if (u.admin && !meus.length) return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3><p class="mute">Administradores já abrem, aprovam e acompanham OS de todos os locais — não precisam de papel.</p></div>`;
     return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3>
-      <p class="mute">Escolha local e papel e clique em <b>Adicionar papel</b> (nada é salvo antes disso). Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
+      <p class="mute">Escolha unidade e papel e clique em <b>Adicionar papel</b> (nada é salvo antes disso). Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
       ${meus.length ? `<div class="scroll"><table class="nosort papt"><thead><tr><th>Unidade</th><th class="l">Papel</th><th class="l">Período</th><th class="l">Situação</th><th></th></tr></thead><tbody>${meus.map((r) => `<tr><td>${esc(locNome(r.local))}</td><td class="l">${esc(PAPEL[r.papel])}${r.substituto ? ' <span class="tag">substituto</span>' : ""}</td><td class="l">${r.inicio || r.fim ? `${r.inicio ? dmy(r.inicio) : "…"} até ${r.fim ? dmy(r.fim) : "…"}` : "sem prazo"}</td><td class="l">${vigente(r) ? '<span class="tag ok">valendo</span>' : r.fim && r.fim < hoje ? '<span class="tag">encerrado</span>' : '<span class="tag warn">começa depois</span>'}</td><td><button type="button" class="link" data-act="papDel" data-id="${r.id}">remover</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum papel nas lojas.</p>'}
       ${u.admin ? "" : `<div class="papadd">
         <label>Unidade<select data-p="local">${LOC.filter((l) => l.ativo).map((l) => `<option value="${l.codigo}">${esc(l.nome)}</option>`).join("")}</select></label>
         <label>Papel<select data-p="papel">${Object.entries(PAPEL).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
-        <label>De <span class="mute">(opcional)</span><input type="date" data-p="inicio"></label>
-        <label>Até <span class="mute">(opcional)</span><input type="date" data-p="fim"></label>
+        <label><span>De <span class="mute">(opcional)</span></span><input type="date" data-p="inicio"></label>
+        <label><span>Até <span class="mute">(opcional)</span></span><input type="date" data-p="fim"></label>
         <label class="chk"><input type="checkbox" data-p="substituto"> Substituto</label>
         <button type="button" data-act="papAdd">Adicionar papel</button>
       </div>`}</div>`;
@@ -92,6 +105,8 @@ export async function telaAdmin(main) {
     else if (s.dataset.e) sincTodas(s.closest("tr"));
   });
   $("uLista").addEventListener("click", (ev) => {
+    const gb = ev.target.closest("button[data-grp]");
+    if (gb) { const tb = gb.closest("tbody"), uid = gb.closest("details").dataset.u, k = uid + "|" + gb.dataset.grp, ab = tb.classList.toggle("aberto"); gb.setAttribute("aria-expanded", ab); ab ? abertos.add(k) : abertos.delete(k); return; }
     const b = ev.target.closest("button[data-und]"); if (!b) return;
     const t = b.closest("details").querySelector("table.perm"); t.classList.toggle("simples");
     b.textContent = t.classList.contains("simples") ? "Definir por unidade" : "Ocultar unidades";
@@ -117,7 +132,7 @@ export async function telaAdmin(main) {
           }
         }
         P = P.filter((p) => p.usuario_id !== uid).concat(linhas);
-        say("Permissões salvas. Valem no próximo acesso (ou ao recarregar a página).");
+        renderLista(); reabrir(uid, "Permissões salvas. Valem no próximo acesso (ou ao recarregar a página)."); ev.target.disabled = false; return;
       } else if (act === "papAdd") {
         const g = (k) => box.querySelector(`[data-p="${k}"]`);
         const r = { usuario_id: uid, local: g("local").value, papel: g("papel").value, inicio: g("inicio").value || null, fim: g("fim").value || null, substituto: g("substituto").checked };
