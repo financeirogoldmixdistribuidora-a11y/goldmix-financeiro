@@ -1,19 +1,19 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210135928";
-import { $, esc, ymd } from "./util.js?v=20261210135928";
-import { telaPagamentos } from "./pagamentos.js?v=20261210135928";
-import { telaAdmin } from "./admin.js?v=20261210135928";
-import { telaFluxo } from "./fluxo.js?v=20261210135928";
-import { telaContas } from "./contas.js?v=20261210135928";
-import { telaSugestoes } from "./sugestoes.js?v=20261210135928";
-import { telaEndiv } from "./endiv.js?v=20261210135928";
-import { telaFechamento } from "./fechamento.js?v=20261210135928";
-import { telaDre } from "./dre.js?v=20261210135928";
-import { telaAtendimento } from "./atendimento.js?v=20261210135928";
-import { telaCobranca } from "./cobranca.js?v=20261210135928";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210135928";
-import { abrirBusca } from "./busca.js?v=20261210135928";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210135928";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261210142740";
+import { $, esc, ymd } from "./util.js?v=20261210142740";
+import { telaPagamentos } from "./pagamentos.js?v=20261210142740";
+import { telaAdmin } from "./admin.js?v=20261210142740";
+import { telaFluxo } from "./fluxo.js?v=20261210142740";
+import { telaContas } from "./contas.js?v=20261210142740";
+import { telaSugestoes } from "./sugestoes.js?v=20261210142740";
+import { telaEndiv } from "./endiv.js?v=20261210142740";
+import { telaFechamento } from "./fechamento.js?v=20261210142740";
+import { telaDre } from "./dre.js?v=20261210142740";
+import { telaAtendimento } from "./atendimento.js?v=20261210142740";
+import { telaCobranca } from "./cobranca.js?v=20261210142740";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261210142740";
+import { abrirBusca } from "./busca.js?v=20261210142740";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261210142740";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -27,6 +27,12 @@ function fetchVerComo(url, init = {}) {
 }
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchVerComo, headers: VER_COMO ? { "x-ver-como": VER_COMO.id } : {} } });
 export const ctx = { user: null, perfil: null, perms: [], papeis: [], real: null };
+// bolinha no menu: sugestões novas (só a administradora responde)
+export async function contarSugestoes() {
+  if (!ctx.perfil?.admin) return;
+  const { count } = await sb.from("sugestoes").select("id", { count: "exact", head: true }).eq("status", "Nova");
+  const b = document.getElementById("navSug"); if (b) { b.textContent = count || ""; b.style.display = count ? "" : "none"; }
+}
 export function sairVerComo() { sessionStorage.removeItem("ver_como"); location.hash = "#/admin"; location.reload(); }
 
 // o que a pessoa pode ver/editar
@@ -114,7 +120,7 @@ function casca(atual) {
   if (ctx.perfil.admin || podeVer("comentarios")) links.push(["comentarios", 'Comentários <span class="navb" id="navCmt" style="display:none"></span>', "M4 5h16v11H8l-4 4z"]);
   if (veSolicitacoes()) links.push(["solicitacoes", "Solicitações", "M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21h.01M18 21h.01"]);
   if (veVouchers()) links.push(["vouchers", "Vouchers", "M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM13 7v12"]);
-  if (podeVer("sugestoes")) links.push(["sugestoes", "Sugestões", "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
+  if (podeVer("sugestoes") || ctx.perfil.admin) links.push(["sugestoes", 'Sugestões <span class="navb" id="navSug" style="display:none"></span>', "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   app.innerHTML = `<div class="shell">
@@ -149,6 +155,7 @@ function rota() {
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
+  contarSugestoes();
   if (r === "pagamentos") telaPagamentos(main);
   else if (r === "admin") telaAdmin(main);
   else if (r === "contas") telaContas(main);

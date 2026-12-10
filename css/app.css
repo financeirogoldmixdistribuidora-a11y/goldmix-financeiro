@@ -346,8 +346,28 @@ body.emVerComo main{padding-bottom:64px}
 .tipos button{display:grid;gap:4px;text-align:left;padding:14px 16px;font-weight:400}
 .tipos button b{font-size:17px;color:var(--navy)}.tipos button span{color:var(--mute);font-size:14px}
 .tipos button:hover{border-color:var(--navy)}
-header.hero button.pri{background:#fff;color:var(--navy);border-color:#fff}
-header.hero button:not(.pri){background:transparent;color:#fff;border-color:#4b4fa8}
+header.hero .osacts button.pri{background:#fff;color:var(--navy);border-color:#fff}
+header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-color:#4b4fa8}
 .osmodal .volta{justify-self:start}
 .osmodal label>span .mute,.osform2 label>span .mute{font-size:13px}
 .pane .ahead h3,.pane h3{font-family:"Space Grotesk",Inter,sans-serif}
+
+/* OS: abas + barra de filtros */
+.abas{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin-bottom:14px}
+.abas button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;min-height:44px;padding:8px 14px;font-weight:500;color:var(--mute);white-space:nowrap}
+.abas button[aria-selected=true]{color:var(--navy);border-bottom-color:var(--navy);font-weight:600}
+.abas .cnt{display:inline-block;min-width:22px;padding:0 7px;margin-left:6px;border-radius:99px;background:var(--soft);font-size:12px;color:var(--mute)}
+.abas button[aria-selected=true] .cnt{background:var(--navy);color:#fff}
+.abas button.temVez .cnt{background:var(--hot);color:#fff}
+.osfil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.osfil input[type=search]{flex:1 1 260px}
+.osfil select{flex:0 1 auto;min-height:44px}
+.osfil .dd{display:inline-flex;gap:6px;align-items:center;color:var(--mute);font-size:14px}
+.osfil .dd[hidden],.osfil select[hidden],.osfil button[hidden]{display:none}
+.kpib{text-align:left;font:inherit;cursor:pointer;display:block;width:100%}
+.kpib:hover{border-color:var(--navy);box-shadow:0 2px 10px rgba(0,0,100,.12)}
+/* comentários: observação maior */
+.cmtexec{display:grid;gap:6px;min-width:240px}
+.cmtexec textarea{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;resize:vertical;width:100%}
+.osfil select{max-width:230px}
+.osfil input[type=search]{flex:1 1 200px}

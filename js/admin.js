@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210135928";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210135928";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210135928";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210142740";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210142740";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210142740";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -73,9 +73,9 @@ export async function telaAdmin(main) {
     if (u.admin && !meus.length) return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3><p class="mute">Administradores já abrem, aprovam e acompanham OS de todos os locais — não precisam de papel.</p></div>`;
     return `<div class="papeis"><h3>Papéis nas lojas (Ordens de Serviço)</h3>
       <p class="mute">Escolha local e papel e clique em <b>Adicionar papel</b> (nada é salvo antes disso). Quem só abre OS (operadoras, gerentes, gestores) precisa apenas de um papel aqui — não precisa de módulo. Cada um vê só as próprias OS; o gerente também vê o cofre e os caixas da loja. Next Express e LAB usam o gerente de Fortaleza.</p>
-      ${meus.length ? `<div class="scroll"><table class="nosort papt"><thead><tr><th>Local</th><th class="l">Papel</th><th class="l">Período</th><th class="l">Situação</th><th></th></tr></thead><tbody>${meus.map((r) => `<tr><td>${esc(locNome(r.local))}</td><td class="l">${esc(PAPEL[r.papel])}${r.substituto ? ' <span class="tag">substituto</span>' : ""}</td><td class="l">${r.inicio || r.fim ? `${r.inicio ? dmy(r.inicio) : "…"} até ${r.fim ? dmy(r.fim) : "…"}` : "sem prazo"}</td><td class="l">${vigente(r) ? '<span class="tag ok">valendo</span>' : r.fim && r.fim < hoje ? '<span class="tag">encerrado</span>' : '<span class="tag warn">começa depois</span>'}</td><td><button type="button" class="link" data-act="papDel" data-id="${r.id}">remover</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum papel nas lojas.</p>'}
+      ${meus.length ? `<div class="scroll"><table class="nosort papt"><thead><tr><th>Unidade</th><th class="l">Papel</th><th class="l">Período</th><th class="l">Situação</th><th></th></tr></thead><tbody>${meus.map((r) => `<tr><td>${esc(locNome(r.local))}</td><td class="l">${esc(PAPEL[r.papel])}${r.substituto ? ' <span class="tag">substituto</span>' : ""}</td><td class="l">${r.inicio || r.fim ? `${r.inicio ? dmy(r.inicio) : "…"} até ${r.fim ? dmy(r.fim) : "…"}` : "sem prazo"}</td><td class="l">${vigente(r) ? '<span class="tag ok">valendo</span>' : r.fim && r.fim < hoje ? '<span class="tag">encerrado</span>' : '<span class="tag warn">começa depois</span>'}</td><td><button type="button" class="link" data-act="papDel" data-id="${r.id}">remover</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum papel nas lojas.</p>'}
       ${u.admin ? "" : `<div class="papadd">
-        <label>Local<select data-p="local">${LOC.filter((l) => l.ativo).map((l) => `<option value="${l.codigo}">${esc(l.nome)}</option>`).join("")}</select></label>
+        <label>Unidade<select data-p="local">${LOC.filter((l) => l.ativo).map((l) => `<option value="${l.codigo}">${esc(l.nome)}</option>`).join("")}</select></label>
         <label>Papel<select data-p="papel">${Object.entries(PAPEL).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
         <label>De <span class="mute">(opcional)</span><input type="date" data-p="inicio"></label>
         <label>Até <span class="mute">(opcional)</span><input type="date" data-p="fim"></label>
@@ -123,7 +123,7 @@ export async function telaAdmin(main) {
         const r = { usuario_id: uid, local: g("local").value, papel: g("papel").value, inicio: g("inicio").value || null, fim: g("fim").value || null, substituto: g("substituto").checked };
         if (r.inicio && r.fim && r.fim < r.inicio) throw new Error("A data final é antes da inicial.");
         if (r.substituto && !r.fim) throw new Error("Para substituto, informe até quando vale (o acesso sai sozinho nessa data).");
-        if (PAP.some((x) => x.usuario_id === uid && x.local === r.local && x.papel === r.papel && !x.inicio && !x.fim && !r.inicio && !r.fim)) throw new Error("Esta pessoa já tem este papel neste local.");
+        if (PAP.some((x) => x.usuario_id === uid && x.local === r.local && x.papel === r.papel && !x.inicio && !x.fim && !r.inicio && !r.fim)) throw new Error("Esta pessoa já tem este papel nesta unidade.");
         const { data, error } = await sb.from("os_papeis").insert(r).select().single(); if (error) throw error;
         PAP.push(data); renderLista(); reabrir(uid, "Papel adicionado."); return;
       } else if (act === "papDel") {

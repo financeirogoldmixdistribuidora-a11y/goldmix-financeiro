@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261210135928";
-import { $, esc, when, short } from "./util.js?v=20261210135928";
+import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261210142740";
+import { $, esc, when, short } from "./util.js?v=20261210142740";
 
 /* Comentários sobre títulos: o diretor comenta (ex.: "jogar o vencimento para março"), o financeiro faz no Volpe e marca como executado.
    Qualquer elemento com data-cmt='{"m":"fluxo","e":"FOR","id":123,"r":"resumo"}' abre a janela de comentário. */
@@ -97,10 +97,10 @@ export async function telaComentarios(main) {
         return `<tr><td>${when(c.criado_em)}</td><td class="l">${esc(NOMES[c.criado_por] || "—")}<div class="mute" style="font-size:12px">${esc(MOD[c.modulo] || c.modulo)}</div></td>
         <td class="wrapcell">${esc(short(c.empresa))} · ${esc(c.resumo || "")}${c.volpe_id ? `<div class="mute" style="font-size:12px">Volpe nº ${c.volpe_id}</div>` : ""}</td><td class="wrapcell"><b>${esc(c.texto)}</b></td>
         <td class="l">${c.status === "executado" ? `<span class="tag ok">executado</span><div class="mute" style="font-size:12px">${esc(NOMES[c.executado_por] || "")} · ${when(c.executado_em)}${c.resposta ? "<br>" + esc(c.resposta) : ""}</div>`
-          : pode ? `<div class="bar" style="margin:0;flex-wrap:nowrap"><input placeholder="Obs." data-resp="${c.id}" style="width:130px"><button type="button" data-exec="${c.id}">Executado</button></div>` : '<span class="tag warn">em aberto</span>'}</td></tr>`; }).join("") + "</tbody>"
+          : pode ? `<div class="cmtexec"><textarea placeholder="Observação (opcional)" data-resp="${c.id}" rows="2" maxlength="1000"></textarea><button type="button" data-exec="${c.id}">✔ Executado</button></div>` : '<span class="tag warn">em aberto</span>'}</td></tr>`; }).join("") + "</tbody>"
       : `<tbody><tr><td class="mute">Nenhum comentário ${filtro === "aberto" ? "em aberto" : filtro === "executado" ? "executado" : ""}.</td></tr></tbody>`;
   }
   $("kFiltro").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (!b) return; filtro = b.dataset.f; for (const x of $("kFiltro").querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); render(); });
-  $("kTab").addEventListener("click", async (e) => { const id = e.target.dataset.exec; if (!id) return; e.target.disabled = true; const { error } = await executar(+id, $("kTab").querySelector(`input[data-resp="${id}"]`)?.value); if (error) alert(error.message); await carregarAbertos(); render(); });
+  $("kTab").addEventListener("click", async (e) => { const id = e.target.dataset.exec; if (!id) return; e.target.disabled = true; const { error } = await executar(+id, $("kTab").querySelector(`[data-resp="${id}"]`)?.value); if (error) alert(error.message); await carregarAbertos(); render(); });
   render();
 }

@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210135928";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210135928";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210142740";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210142740";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -78,23 +78,25 @@ async function telaOS(main, modo) {
   const titulo = modo === "vou" ? "Vouchers" : "Solicitações";
   const sub = modo === "vou" ? "Créditos para clientes pedidos pelas operadoras de caixa. O financeiro confere e lança no Volpe." : "Compras, pagamentos e uso do cartão de crédito. Aprovação até R$ <span id=\"oAlc\">100,00</span> é automática.";
   let L = [], NOMES = {}, LOC = [], CART = [], ALC = 100;
-  let fSt = "abertas", fPer = "todas", fIni = "", fFim = "", fBusca = "", fTipo = "", fLoc = "";
+  let fAba = "abertas", fSit = "", fPer = "todas", fIni = "", fFim = "", fBusca = "", fTipo = "", fLoc = "";
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>${titulo}</h1><div class="mute">${sub}</div></div>
-    <div class="bar" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova">+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp">Exportar</button></div></div>
+    <div class="bar osacts" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova">+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp">Exportar</button></div></div>
   <div class="kpis" id="oKpis"></div>
 </div></header>
 <section class="band"><div class="wrap card">
+  <div class="abas" id="oAba" role="tablist" aria-label="Visão"></div>
   <div class="osfil">
-    <input type="search" id="oBusca" placeholder="Buscar nº, pessoa, descrição${modo === "vou" ? ", pedido, cliente" : ""}…" aria-label="Buscar">
-    <div class="seg3" id="oPer" role="group" aria-label="Período">${[["todas", "Todas"], ["hoje", "Hoje"], ["semana", "Esta semana"], ["mes", "Este mês"]].map(([k, n]) => `<button data-p="${k}" aria-pressed="${k === fPer}">${n}</button>`).join("")}</div>
-    <label class="mute dd">de <input type="date" id="oIni"></label><label class="mute dd">até <input type="date" id="oFim"></label>
+    <input type="search" id="oBusca" placeholder="🔍 Buscar nº, pessoa, descrição${modo === "vou" ? ", pedido, cliente" : ""}…" aria-label="Buscar">
+    <select id="oSit" aria-label="Situação"></select>
     ${modo === "sol" ? `<select id="oTipo" aria-label="Tipo"><option value="">Todos os tipos</option>${TIPOS.map((t) => `<option value="${t}">${TIPO[t]}</option>`).join("")}</select>` : ""}
-    <select id="oLoc" aria-label="Local"><option value="">Todos os locais</option></select>
+    <select id="oLoc" aria-label="Unidade"><option value="">Todas as unidades</option></select>
+    <select id="oPer" aria-label="Período">${[["todas", "Qualquer data"], ["hoje", "Hoje"], ["semana", "Esta semana"], ["mes", "Este mês"], ["mesant", "Mês passado"], ["outro", "Escolher datas…"]].map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select>
+    <span class="dd" id="oDatas" hidden><input type="date" id="oIni" aria-label="De"> até <input type="date" id="oFim" aria-label="Até"></span>
+    <button type="button" class="link" id="oLimpa" hidden>limpar filtros</button>
   </div>
-  <div class="chips" id="oSt" role="group" aria-label="Situação"></div>
   <div class="scroll"><table id="oTab" class="ostab"></table></div>
   <div class="mute" id="oInfo" style="margin-top:8px">Carregando…</div>
 </div></section>
@@ -129,7 +131,7 @@ async function telaOS(main, modo) {
     ALC = +((cf.data || []).find((c) => c.chave === "alcada_auto")?.valor || 100);
     if ($("oAlc")) $("oAlc").textContent = fmt(ALC);
     const locsUsados = [...new Set(L.map((o) => o.local))];
-    $("oLoc").innerHTML = `<option value="">Todos os locais</option>` + LOC.filter((l) => locsUsados.includes(l.codigo)).map((l) => `<option value="${l.codigo}" ${l.codigo === fLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("");
+    $("oLoc").innerHTML = `<option value="">Todas as unidades</option>` + LOC.filter((l) => locsUsados.includes(l.codigo)).map((l) => `<option value="${l.codigo}" ${l.codigo === fLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("");
     $("oLoc").style.display = locsUsados.length > 1 ? "" : "none";
     if (main.isConnected) render();
   }
@@ -143,6 +145,7 @@ async function telaOS(main, modo) {
     if (fPer === "hoje") return d >= hj;
     if (fPer === "semana") { const s = new Date(hj); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); return d >= s; }
     if (fPer === "mes") return d >= new Date(hj.getFullYear(), hj.getMonth(), 1);
+    if (fPer === "mesant") return d >= new Date(hj.getFullYear(), hj.getMonth() - 1, 1) && d < new Date(hj.getFullYear(), hj.getMonth(), 1);
     return true;
   }
   function casaBusca(o) {
@@ -151,30 +154,38 @@ async function telaOS(main, modo) {
     if (/^#?\d+$/.test(q) && String(o.id) === q.replace("#", "")) return true;
     return [o.descricao, nome(o.solicitante), locNome(o.local), d.favorecido, d.pedido, d.cliente, d.titular, d.motivo, fmt(o.valor)].some((x) => String(x || "").toLowerCase().includes(q));
   }
-  const FILTROS = [
+  const aberta = (o) => ["pendente", "devolvida", "em_processamento"].includes(o.status);
+  const ABAS = [
     ["minha", "Para mim", (o) => !!minhaVez(o)],
-    ["abertas", "Abertas", (o) => ["pendente", "devolvida", "em_processamento"].includes(o.status)],
-    ...(modo === "sol" ? [["pendente", "Aguardando aprovação", (o) => o.status === "pendente"]] : []),
-    ["em_processamento", modo === "vou" ? "Aguardando conferência" : "Em processamento", (o) => o.status === "em_processamento"],
-    ["devolvida", "Devolvidas", (o) => o.status === "devolvida"],
-    ...(modo === "sol" ? [["cartoes", "Cartões fora", (o) => o.tipo === "cartao" && o.entregue_em && !o.devolvido_em && o.status === "em_processamento"]] : []),
+    ["abertas", "Abertas", aberta],
     ["finalizada", "Finalizadas", (o) => o.status === "finalizada"],
     ["cancelada", "Canceladas", (o) => o.status === "cancelada"],
     ["todas", "Todas", () => true],
   ];
-
+  const SITS = [
+    ...(modo === "sol" ? [["pendente", "Aguardando aprovação", (o) => o.status === "pendente"]] : []),
+    ["em_processamento", modo === "vou" ? "Aguardando conferência" : "Em processamento", (o) => o.status === "em_processamento"],
+    ["devolvida", "Devolvidas para correção", (o) => o.status === "devolvida"],
+    ...(modo === "sol" ? [["cartoes", "Cartões fora (não devolvidos)", (o) => o.tipo === "cartao" && o.entregue_em && !o.devolvido_em && o.status === "em_processamento"]] : []),
+  ];
   function render() {
     const base = L.filter((o) => noPeriodo(o) && casaBusca(o) && (!fTipo || o.tipo === fTipo) && (!fLoc || o.local === fLoc));
-    const f = FILTROS.find((x) => x[0] === fSt) || FILTROS[1];
-    $("oSt").innerHTML = FILTROS.map(([k, n, fn]) => { const c = base.filter(fn).length; return `<button data-s="${k}" aria-pressed="${k === fSt}" class="${k === "minha" && c ? "temVez" : ""}">${n} <span class="cnt">${c}</span></button>`; }).join("");
-    const arr = base.filter(f[2]);
+    const aba = ABAS.find((x) => x[0] === fAba) || ABAS[1];
+    $("oAba").innerHTML = ABAS.map(([k, n, fn]) => { const c = base.filter(fn).length; return `<button role="tab" data-a="${k}" aria-selected="${k === fAba}" class="${k === "minha" && c ? "temVez" : ""}">${n}<span class="cnt">${c}</span></button>`; }).join("");
+    // situação só faz sentido dentro de "Abertas"
+    const naAba = base.filter(aba[2]);
+    $("oSit").hidden = fAba !== "abertas";
+    $("oSit").innerHTML = `<option value="">Todas as situações</option>` + SITS.map(([k, n, fn]) => `<option value="${k}" ${k === fSit ? "selected" : ""}>${n} (${naAba.filter(fn).length})</option>`).join("");
+    const sit = fAba === "abertas" && SITS.find((x) => x[0] === fSit);
+    const arr = sit ? naAba.filter(sit[2]) : naAba;
+    $("oLimpa").hidden = !(fBusca || fTipo || fLoc || fPer !== "todas" || (fAba === "abertas" && fSit));
     // KPIs do mês
     const m0 = new Date(inicioHoje().getFullYear(), inicioHoje().getMonth(), 1), doMes = L.filter((o) => new Date(o.criado_em) >= m0 && o.status !== "cancelada");
-    const k = (t, v, s) => `<div class="card kpi"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s}</div></div>`;
+    const k = (t, v, s, ir) => ir ? `<button type="button" class="card kpi kpib" data-ir="${ir}"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s}</div></button>` : `<div class="card kpi"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s}</div></div>`;
     $("oKpis").innerHTML = modo === "vou"
-      ? k("Vouchers no mês", brl(doMes.reduce((s, o) => s + (o.valor || 0), 0)), `${doMes.length} OS`) + k("Para conferir", L.filter((o) => o.status === "em_processamento").length, "aguardando o financeiro") + k("Devolvidos", L.filter((o) => o.status === "devolvida").length, "aguardando correção") + k("Para mim", L.filter((o) => minhaVez(o)).length, "o que espera por você")
-      : k("Solicitado no mês", brl(doMes.reduce((s, o) => s + (o.valor_real ?? o.valor ?? 0), 0)), `${doMes.length} OS`) + k("Aguardando aprovação", L.filter((o) => o.status === "pendente").length, brl(L.filter((o) => o.status === "pendente").reduce((s, o) => s + (o.valor || 0), 0))) + k("Cartões fora", L.filter((o) => o.tipo === "cartao" && o.entregue_em && !o.devolvido_em && o.status === "em_processamento").length, "entregues e não devolvidos") + k("Para mim", L.filter((o) => minhaVez(o)).length, "o que espera por você");
-    $("oTab").innerHTML = `<thead><tr><th class="l">Nº</th>${modo === "sol" ? '<th class="l">Tipo</th>' : ""}<th class="l">Solicitante / descrição</th><th class="l">Local</th><th>Valor</th><th class="l">Situação</th><th class="l">Etapas</th><th>Data</th></tr></thead><tbody>${
+      ? k("Vouchers no mês", brl(doMes.reduce((s, o) => s + (o.valor || 0), 0)), `${doMes.length} OS`) + k("Para conferir", L.filter((o) => o.status === "em_processamento").length, "aguardando o financeiro", "abertas:em_processamento") + k("Devolvidos", L.filter((o) => o.status === "devolvida").length, "aguardando correção", "abertas:devolvida") + k("Para mim", L.filter((o) => minhaVez(o)).length, "o que espera por você", "minha:")
+      : k("Solicitado no mês", brl(doMes.reduce((s, o) => s + (o.valor_real ?? o.valor ?? 0), 0)), `${doMes.length} OS`) + k("Aguardando aprovação", L.filter((o) => o.status === "pendente").length, brl(L.filter((o) => o.status === "pendente").reduce((s, o) => s + (o.valor || 0), 0)), "abertas:pendente") + k("Cartões fora", L.filter((o) => o.tipo === "cartao" && o.entregue_em && !o.devolvido_em && o.status === "em_processamento").length, "entregues e não devolvidos", "abertas:cartoes") + k("Para mim", L.filter((o) => minhaVez(o)).length, "o que espera por você", "minha:");
+    $("oTab").innerHTML = `<thead><tr><th class="l">Nº</th>${modo === "sol" ? '<th class="l">Tipo</th>' : ""}<th class="l">Solicitante / descrição</th><th class="l">Unidade</th><th>Valor</th><th class="l">Situação</th><th class="l">Etapas</th><th>Data</th></tr></thead><tbody>${
       arr.map((o) => {
         const vez = minhaVez(o), al = alertas(o, L), d = o.dados || {};
         const desc = o.tipo === "voucher" ? `${esc(d.motivo || "Voucher")}${d.pedido ? ` · pedido ${esc(d.pedido)}` : ""}${d.cliente ? ` · cliente ${esc(d.cliente)}` : ""}` : esc(o.descricao);
@@ -185,7 +196,7 @@ async function telaOS(main, modo) {
           <td class="l"><span class="tag ${STC[o.status]}" style="margin:0">${modo === "vou" && o.status === "em_processamento" ? "Aguardando conferência" : ST[o.status]}</span></td>
           <td class="l"><span class="steps">${passos(o).map((p) => `<i class="${p.feito ? "on" : ""}" title="${esc(p.nome)}${p.feito && p.em ? " · " + when(p.em) : ""}"></i>`).join("")}</span></td>
           <td>${dmy(o.criado_em.slice(0, 10))}</td></tr>`;
-      }).join("") || `<tr><td colspan="8" class="l mute">Nada por aqui${fSt === "minha" ? " — nada esperando por você." : "."}</td></tr>`}</tbody>`;
+      }).join("") || `<tr><td colspan="8" class="l mute">Nada por aqui${fAba === "minha" ? " — nada esperando por você." : "."}</td></tr>`}</tbody>`;
     $("oInfo").textContent = `${arr.length} OS · total ${brl(arr.reduce((s, o) => s + (o.valor_real ?? o.valor ?? 0), 0))}`;
     ULT = arr;
   }
@@ -193,17 +204,20 @@ async function telaOS(main, modo) {
 
   // ---------- filtros ----------
   $("oBusca").oninput = () => { fBusca = $("oBusca").value; render(); };
-  $("oPer").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; fPer = b.dataset.p; fIni = fFim = ""; $("oIni").value = $("oFim").value = ""; for (const x of $("oPer").children) x.setAttribute("aria-pressed", x === b); render(); };
-  $("oIni").onchange = () => { fIni = $("oIni").value; fPer = "todas"; for (const x of $("oPer").children) x.setAttribute("aria-pressed", x.dataset.p === "todas"); render(); };
-  $("oFim").onchange = () => { fFim = $("oFim").value; fPer = "todas"; for (const x of $("oPer").children) x.setAttribute("aria-pressed", x.dataset.p === "todas"); render(); };
+  $("oPer").onchange = () => { fPer = $("oPer").value; $("oDatas").hidden = fPer !== "outro"; if (fPer !== "outro") { fIni = fFim = ""; $("oIni").value = $("oFim").value = ""; } render(); };
+  $("oIni").onchange = () => { fIni = $("oIni").value; render(); };
+  $("oFim").onchange = () => { fFim = $("oFim").value; render(); };
   if ($("oTipo")) $("oTipo").onchange = () => { fTipo = $("oTipo").value; render(); };
   $("oLoc").onchange = () => { fLoc = $("oLoc").value; render(); };
-  $("oSt").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; fSt = b.dataset.s; render(); };
+  $("oSit").onchange = () => { fSit = $("oSit").value; render(); };
+  $("oAba").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; fAba = b.dataset.a; fSit = ""; render(); };
+  $("oKpis").onclick = (e) => { const b = e.target.closest("[data-ir]"); if (!b) return; [fAba, fSit] = b.dataset.ir.split(":"); render(); $("oAba").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("oLimpa").onclick = () => { fBusca = fTipo = fLoc = fSit = fIni = fFim = ""; fPer = "todas"; $("oBusca").value = ""; if ($("oTipo")) $("oTipo").value = ""; $("oLoc").value = ""; $("oPer").value = "todas"; $("oDatas").hidden = true; $("oIni").value = $("oFim").value = ""; render(); };
   $("oTab").onclick = (e) => { const tr = e.target.closest("tr.osrow"); if (tr) abrir(+tr.dataset.id); };
   $("oTab").onkeydown = (e) => { const tr = e.target.closest("tr.osrow"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrir(+tr.dataset.id); } };
   $("oExp").onclick = () => {
     if (!window.XLSX) return alert("A planilha ainda está carregando. Tente de novo em alguns segundos.");
-    const linhas = ULT.map((o) => { const d = o.dados || {}; return { "Nº": o.id, Tipo: TIPO[o.tipo], Solicitante: nome(o.solicitante), Local: locNome(o.local), Descrição: o.descricao, Valor: o.valor, "Valor real": o.valor_real, Situação: ST[o.status], Aprovação: o.aprovacao, "Aprovado por": o.aprovado_por ? nome(o.aprovado_por) : "", "Volpe em": o.volpe_em ? when(o.volpe_em) : "", "Banco em": o.banco_em ? when(o.banco_em) : "", Cartão: o.cartao || "", Pedido: d.pedido || "", Cliente: d.cliente || "", Motivo: d.motivo || "", Favorecido: d.favorecido || "", Criada: when(o.criado_em) }; });
+    const linhas = ULT.map((o) => { const d = o.dados || {}; return { "Nº": o.id, Tipo: TIPO[o.tipo], Solicitante: nome(o.solicitante), Unidade: locNome(o.local), Descrição: o.descricao, Valor: o.valor, "Valor real": o.valor_real, Situação: ST[o.status], Aprovação: o.aprovacao, "Aprovado por": o.aprovado_por ? nome(o.aprovado_por) : "", "Volpe em": o.volpe_em ? when(o.volpe_em) : "", "Banco em": o.banco_em ? when(o.banco_em) : "", Cartão: o.cartao || "", Pedido: d.pedido || "", Cliente: d.cliente || "", Motivo: d.motivo || "", Favorecido: d.favorecido || "", Criada: when(o.criado_em) }; });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), titulo); XLSX.writeFile(wb, `${titulo} ${ymd(new Date())}.xlsx`);
   };
   if ($("oNova")) $("oNova").onclick = () => formulario(null);
@@ -306,11 +320,12 @@ async function telaOS(main, modo) {
   // ---------- nova / editar ----------
   function formulario(o) {
     const ed = !!o, d = o?.dados || {}, locs = meusLocais();
-    if (!locs.length) return alert("Você ainda não tem um local liberado para abrir OS. Peça à administradora.");
+    if (!locs.length) return alert("Você ainda não tem uma unidade liberada para abrir OS. Peça à administradora.");
     let tipo = o?.tipo || (modo === "vou" ? "voucher" : "");
     const m = document.createElement("div"); m.className = "modal"; document.body.appendChild(m);
     const fechar = () => m.remove();
-    const locSel = `<label><span>Local / unidade</span><select id="fLoc" required>${locs.length > 1 && !ed ? '<option value="">Selecione</option>' : ""}${locs.map((l) => `<option value="${l.codigo}" ${o?.local === l.codigo ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></label>`;
+    const PERG = { compra: "Para qual unidade é esta compra?", pagamento: "Para qual unidade é este pagamento?", cartao: "Para qual unidade é esta compra no cartão?", voucher: "Para qual unidade é este voucher?" };
+    const locSel = () => `<label><span>${PERG[tipo] || "Unidade"}</span><select id="fLoc" required>${locs.length > 1 && !ed ? '<option value="">Selecione</option>' : ""}${locs.map((l) => `<option value="${l.codigo}" ${o?.local === l.codigo ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></label>`;
     const anexos = `<label><span>Anexos <span class="mute">(foto do recibo, nota, boleto — imagem ou PDF)</span></span><input type="file" id="fArq" multiple accept="image/*,application/pdf"></label>`;
     function corpo() {
       if (!tipo) return `<h2>${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</h2><p class="mute">O que você precisa?</p>
@@ -320,23 +335,23 @@ async function telaOS(main, modo) {
         <div class="bar"><button type="button" id="fCanc">Cancelar</button></div>`;
       const vAlc = `<span class="mute" id="fAlc"></span>`;
       const cab = `<h2>${ed ? `Editar #${o.id}` : TIPO[tipo]}</h2>${ed || modo === "vou" ? "" : '<button type="button" class="link volta" id="fVolta">← trocar tipo</button>'}`;
-      if (tipo === "voucher") return `${cab}<div class="osform2">${locSel}
+      if (tipo === "voucher") return `${cab}<div class="osform2">${locSel()}
         <label><span>Nº pedido Volpe</span><input id="fPed" required value="${esc(d.pedido || "")}" placeholder="ex.: 12345"></label><label><span>Cód. cliente</span><input id="fCli" required value="${esc(d.cliente || "")}" placeholder="ex.: C001"></label>
         <label><span>Motivo</span><select id="fMot" required><option value="">Selecione</option>${MOTIVOS.map((x) => `<option ${d.motivo === x ? "selected" : ""}>${x}</option>`).join("")}</select></label><label><span>Titular</span><input id="fTit" value="${esc(d.titular || "")}" placeholder="nome de quem pagou"></label>
         <label><span>Banco</span><input id="fBco" value="${esc(d.banco || "")}" placeholder="ex.: Bradesco"></label><label><span>Valor no banco (R$)</span><input id="fVb" inputmode="decimal" value="${d.valor_banco != null ? fmt(d.valor_banco) : ""}" placeholder="0,00"></label>
         <label><span>Valor do voucher (R$)</span><input id="fVal" inputmode="decimal" required value="${o?.valor != null ? fmt(o.valor) : ""}" placeholder="0,00"></label><label><span>Recebido no banco em</span><input type="date" id="fDb" value="${esc(d.data_banco || "")}"></label>
         <label class="full"><span>Observação</span><textarea id="fObs" rows="2" placeholder="opcional">${esc(d.obs || "")}</textarea></label>${ed ? "" : `<label class="full"><span>Comprovante do PIX <span class="mute">(opcional)</span></span><input type="file" id="fArq" multiple accept="image/*,application/pdf"></label>`}</div>`;
-      if (tipo === "compra") return `${cab}${locSel}<label><span>O que precisa ser comprado</span><textarea id="fDesc" rows="3" required>${esc(o?.descricao || "")}</textarea></label>
+      if (tipo === "compra") return `${cab}${locSel()}<label><span>O que precisa ser comprado</span><textarea id="fDesc" rows="3" required>${esc(o?.descricao || "")}</textarea></label>
         <label><span>Valor aproximado (R$)</span><input id="fVal" inputmode="decimal" required value="${o?.valor != null ? fmt(o.valor) : ""}" placeholder="0,00">${vAlc}</label>
         <label><span>Link do produto <span class="mute">(opcional)</span></span><input id="fLink" value="${esc(d.link || "")}" placeholder="https://…"></label>
         <label class="chk"><input type="checkbox" id="fComp" ${o?.quer_comprovante ? "checked" : ""}> Quero receber o comprovante do pagamento</label>${ed ? "" : anexos}`;
-      if (tipo === "pagamento") return `${cab}${locSel}<label><span>O que é este pagamento</span><textarea id="fDesc" rows="2" required placeholder="ex.: conta de energia da loja, reembolso de táxi…">${esc(o?.descricao || "")}</textarea></label>
+      if (tipo === "pagamento") return `${cab}${locSel()}<label><span>O que é este pagamento</span><textarea id="fDesc" rows="2" required placeholder="ex.: conta de energia da loja, reembolso de táxi…">${esc(o?.descricao || "")}</textarea></label>
         <div class="osform2"><label><span>Valor (R$)</span><input id="fVal" inputmode="decimal" required value="${o?.valor != null ? fmt(o.valor) : ""}" placeholder="0,00">${vAlc}</label><label><span>Vencimento <span class="mute">(se tiver)</span></span><input type="date" id="fVenc" value="${esc(d.vencimento || "")}"></label>
         <label><span>Favorecido</span><input id="fFav" required value="${esc(d.favorecido || "")}" placeholder="quem vai receber"></label><label><span>Forma</span><select id="fForma">${FORMAS.map((x) => `<option ${d.forma === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
         <label class="full"><span>Chave PIX, linha digitável ou dados da conta</span><input id="fChave" value="${esc(d.chave || "")}"></label></div>
         <label class="chk"><input type="checkbox" id="fFeita" ${o?.situacao === "ja_comprei" ? "checked" : ""}> Esta despesa já foi feita (estou pedindo pagamento/reembolso depois)</label>
         <label class="chk"><input type="checkbox" id="fComp" ${o?.quer_comprovante ? "checked" : ""}> Quero receber o comprovante do pagamento</label>${ed ? "" : anexos}`;
-      return `${cab}${locSel}<label><span>Para que vai usar o cartão</span><textarea id="fDesc" rows="3" required placeholder="ex.: comprar tinta para a fachada na loja X">${esc(o?.descricao || "")}</textarea></label>
+      return `${cab}${locSel()}<label><span>Para que vai usar o cartão</span><textarea id="fDesc" rows="3" required placeholder="ex.: comprar tinta para a fachada na loja X">${esc(o?.descricao || "")}</textarea></label>
         <div class="osform2"><label><span>Para quando</span><input type="date" id="fQdo" required value="${esc(d.para_quando || ymd(new Date()))}"></label><label><span>Valor aproximado (R$)</span><input id="fVal" inputmode="decimal" required value="${o?.valor != null ? fmt(o.valor) : ""}" placeholder="0,00">${vAlc}</label></div>
         <p class="mute">Depois da compra, volte nesta OS e registre o valor real com a foto do comprovante. O cartão deve ser devolvido no mesmo dia.</p>`;
     }
@@ -356,7 +371,7 @@ async function telaOS(main, modo) {
       const val = parse($("fVal").value);
       if (!(val > 0)) return say("Informe o valor.", true);
       const r = { local: $("fLoc").value };
-      if (!r.local) return say("Escolha o local.", true);
+      if (!r.local) return say("Escolha a unidade.", true);
       if (tipo === "voucher") {
         r.dados = { pedido: $("fPed").value.trim(), cliente: $("fCli").value.trim(), motivo: $("fMot").value, titular: $("fTit").value.trim(), banco: $("fBco").value.trim(), valor_banco: $("fVb").value ? parse($("fVb").value) : null, data_banco: $("fDb").value || null, obs: $("fObs").value.trim() };
         r.descricao = `Voucher – ${r.dados.motivo} – pedido ${r.dados.pedido}`; r.valor = val;
@@ -380,7 +395,7 @@ async function telaOS(main, modo) {
         if (arqs.length) { say("Enviando anexos…"); try { await enviar(id, arqs, tipo === "voucher" ? "comprovante" : "anexo"); } catch (err) { alert(`A OS #${id} foi criada, mas um anexo falhou: ${err.message}. Abra a OS e anexe de novo.`); } }
         if (data.aprovacao === "automatica") alert(`OS #${id} criada e aprovada automaticamente (até R$ ${fmt(ALC)}).`);
       }
-      fechar(); fSt = "abertas"; await carregar(); abrir(id);
+      fechar(); fAba = "abertas"; fSit = ""; await carregar(); abrir(id);
     }
     desenha();
   }
@@ -390,7 +405,7 @@ async function telaOS(main, modo) {
 }
 
 // ---------- utilidades ----------
-function limpaErro(e) { const t = e?.message || String(e); if (/row-level security/i.test(t)) return "Você não tem permissão para isso neste local."; return t.replace(/^.*?ERROR:\s*/i, ""); }
+function limpaErro(e) { const t = e?.message || String(e); if (/row-level security/i.test(t)) return "Você não tem permissão para isso nesta unidade."; return t.replace(/^.*?ERROR:\s*/i, ""); }
 
 function pedirTexto(titulo, cb) {
   const m = document.createElement("div"); m.className = "modal";

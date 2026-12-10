@@ -1,5 +1,5 @@
-import { sb, ctx } from "./app.js?v=20261210135928";
-import { $, esc, when } from "./util.js?v=20261210135928";
+import { sb, ctx, contarSugestoes } from "./app.js?v=20261210142740";
+import { $, esc, when } from "./util.js?v=20261210142740";
 
 const ST = ["Nova", "Em andamento", "Feita", "Não será feita"];
 const PAGINAS = ["Geral", "Pagamentos do dia", "Contas a pagar", "Fluxo de caixa", "Administração"];
@@ -22,7 +22,7 @@ export async function telaSugestoes(main) {
 
   async function carregar() {
     const [{ data }, n] = await Promise.all([sb.from("sugestoes").select("*").order("criado_em", { ascending: false }), sb.rpc("nomes_usuarios")]);
-    L = data || []; for (const r of n.data || []) NOMES[r.id] = r.nome; if (main.isConnected) render();
+    L = data || []; for (const r of n.data || []) NOMES[r.id] = r.nome; if (main.isConnected) render(); contarSugestoes();
   }
   function render() {
     const f = admin ? $("gFil").value : "";
