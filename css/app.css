@@ -292,3 +292,9 @@ body.emVerComo main{padding-bottom:64px}
 .side nav details.grupo>summary:focus-visible{outline:2px solid #fff}
 .side nav details.grupo a{padding-left:18px}
 .side nav .soltos{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:4px}
+/* cabeçalho do relatório de cobrança com a logo Next Lab */
+.relcab{align-items:center}
+.relesq{display:flex;align-items:center;gap:16px}
+.relnext{height:46px;width:auto;display:block}
+.relesq .reltit{padding-left:16px;border-left:2px solid #d9dbe1;font-size:19px;line-height:46px}
+@media print{.relnext{height:42px}}

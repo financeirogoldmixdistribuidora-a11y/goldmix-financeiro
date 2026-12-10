@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210100358";
-import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261210100358";
+import { sb, empresasVisiveis } from "./app.js?v=20261210100922";
+import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261210100922";
 
 /* Relatório de cobrança do laboratório — pedidos por ótica, com itens e valores, pronto para gerar PDF e mandar ao cliente
    (mesmas regras da página LAB COBRANCA do BI Alfa: empresa 7, tipos de venda de prescrição/serviço/garantia, últimos 180 dias). */
@@ -66,7 +66,7 @@ export async function telaCobranca(main) {
     const total = R.reduce((a, r) => a + (+r.valor || 0), 0);
     const filtro = [fPgto && `pagamento ${fPgto.toLowerCase()}`, fSit && fSit.toLowerCase(), fTipo && TIPOS[fTipo].toLowerCase()].filter(Boolean).join(" · ");
     return `<div class="rel">
-      <div class="relcab"><div><div class="relmarca">NEXT LAB</div><div class="reltit">Relatório de pedidos</div></div><img src="img/logo-azul.png" alt="Goldmix" class="rellogo"></div>
+      <div class="relcab"><div class="relesq"><img src="img/logo-nextlab.png" alt="Next Lab" class="relnext"><div class="reltit">Relatório de pedidos</div></div><img src="img/logo-azul.png" alt="Goldmix" class="rellogo"></div>
       <div class="relinfo"><div><span class="mute">Ótica</span><br><b>${esc(R[0].otica || "")}</b> <span class="mute">· cód. ${cli}</span></div>
         <div><span class="mute">Período</span><br><b>${dmy(ini)} a ${dmy(fim)}</b></div>
         <div><span class="mute">Pedidos</span><br><b>${R.length}</b></div><div><span class="mute">Valor total</span><br><b>${brl(total)}</b></div></div>
