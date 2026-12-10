@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210145227";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210145227";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210145227";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261210160414";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210160414";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210160414";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -10,6 +10,9 @@ async function chamar(corpo) {
   if (!r.ok) throw new Error(j.erro || "Erro " + r.status);
   return j;
 }
+
+// setores só organizam a lista (não dão acesso)
+const SETORES = ["Diretoria", "Financeiro", "Atendimento", "Gerentes", "Operadores de caixa", "Outros"];
 
 export async function telaAdmin(main) {
   main.innerHTML = `
@@ -23,6 +26,7 @@ export async function telaAdmin(main) {
       <label>Nome<input id="nNome" required></label>
       <label>E-mail<input id="nEmail" type="email" required></label>
       <label>Senha provisória<input id="nSenha" required minlength="8"></label>
+      <label>Setor<select id="nSetor">${SETORES.map((x) => `<option>${x}</option>`).join("")}</select></label>
       <label class="chk"><input type="checkbox" id="nAdmin"> Administrador</label>
       <button class="pri">Criar acesso</button>
     </form>
@@ -64,14 +68,39 @@ export async function telaAdmin(main) {
         mods.map((m) => linhaPerm(u, m, (MODULOS.find((x) => x[0] === m) || [m, m])[1])).join("")}</tbody>`;
     }).join("");
   }
-  function renderLista() {
-    $("uLista").classList.remove("mute");
-    $("uLista").innerHTML = U.map((u) => `<details data-u="${u.id}"><summary><b>${esc(u.nome)}</b><span class="mute">${esc(u.email)}</span>${u.admin ? '<span class="tag ok">administrador</span>' : ""}${u.ativo ? "" : '<span class="tag hot">desativado</span>'}${u.trocar_senha ? '<span class="tag">aguardando 1º acesso</span>' : ""}</summary>
+  // setor da pessoa: o escolhido; sem escolha, um palpite pelos acessos
+  function setorDe(u) {
+    if (u.setor && SETORES.includes(u.setor)) return u.setor;
+    if (u.admin) return "Diretoria";
+    const pap = PAP.filter((r) => r.usuario_id === u.id).map((r) => r.papel), mods = P.filter((p) => p.usuario_id === u.id).map((p) => p.modulo);
+    if (pap.includes("gerente")) return "Gerentes";
+    if (pap.includes("operadora")) return "Operadores de caixa";
+    if (mods.some((m) => ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "solicitacoes", "vouchers", "caixa", "prestacao"].includes(m))) return "Financeiro";
+    if (mods.some((m) => ["atendimento", "cobranca"].includes(m))) return "Atendimento";
+    return "Outros";
+  }
+  const setAberto = new Set();
+  function dadosHtml(u) {
+    return `<div class="udados"><label>Nome<input data-d="nome" value="${esc(u.nome)}" required></label><label>E-mail<input data-d="email" type="email" value="${esc(u.email)}" required></label>
+      <label>Setor<select data-d="setor">${SETORES.map((x) => `<option ${x === setorDe(u) ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+      <button type="button" data-act="dados">Salvar dados</button></div>${u.setor ? "" : '<div class="mute" style="font-size:13px">Setor sugerido pelos acessos — confirme clicando em "Salvar dados".</div>'}`;
+  }
+  function pessoa(u) { return `<details data-u="${u.id}"><summary><b>${esc(u.nome)}</b><span class="mute">${esc(u.email)}</span>${u.admin ? '<span class="tag ok">administrador</span>' : ""}${u.ativo ? "" : '<span class="tag hot">desativado</span>'}${u.trocar_senha ? '<span class="tag">aguardando 1º acesso</span>' : ""}</summary>
+      ${dadosHtml(u)}
       ${u.admin ? '<p class="mute">Administradores veem e editam tudo.</p>' : `<div class="scroll"><table class="perm nosort ${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "" : "simples"}"><thead><tr><th>Módulo</th><th>Acesso (todas as unidades)</th>${EMP.map(([k, n]) => `<th class="und">${esc(n.replace("GOLDMIX ", ""))}</th>`).join("")}</tr></thead>${gruposPerm(u)}</table></div>
         <div class="bar"><button class="pri" data-act="salvar">Salvar permissões</button><button type="button" class="link" data-und>${MODULOS.some(([m]) => new Set(EMP.map(([k]) => nivel(u.id, m, k))).size > 1) ? "Ocultar unidades" : "Definir por unidade"}</button></div>`}
       ${papeisHtml(u)}
       <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}${u.id === ctx.user.id ? "" : `<button data-act="vercomo" title="Abre o sistema com as permissões desta pessoa, para conferir o que ela vê (somente leitura)">👁 Ver como ${esc(u.nome.split(" ")[0])}</button>`}<span class="msg" data-msg></span></div>
-    </details>`).join("") || '<p class="mute">Ninguém cadastrado.</p>';
+    </details>`; }
+  function renderLista() {
+    $("uLista").classList.remove("mute");
+    if (!U.length) { $("uLista").innerHTML = '<p class="mute">Ninguém cadastrado.</p>'; return; }
+    $("uLista").innerHTML = SETORES.map((st) => {
+      const gente = U.filter((u) => setorDe(u) === st); if (!gente.length) return "";
+      const pend = gente.filter((u) => u.trocar_senha).length;
+      return `<details class="setor" data-st="${esc(st)}" ${setAberto.has(st) ? "open" : ""}><summary><span class="seta">▸</span> ${st} <span class="mute">· ${gente.length} pessoa${gente.length > 1 ? "s" : ""}${pend ? ` · ${pend} aguardando 1º acesso` : ""}</span></summary>${gente.map(pessoa).join("")}</details>`;
+    }).join("");
+    for (const d of $("uLista").querySelectorAll("details.setor")) d.addEventListener("toggle", () => { d.open ? setAberto.add(d.dataset.st) : setAberto.delete(d.dataset.st); });
   }
 
   /* Papéis nas lojas (Ordens de Serviço): operadora de caixa, gerente, solicitante. Valem por local e podem ter período
@@ -133,6 +162,17 @@ export async function telaAdmin(main) {
         }
         P = P.filter((p) => p.usuario_id !== uid).concat(linhas);
         renderLista(); reabrir(uid, "Permissões salvas. Valem no próximo acesso (ou ao recarregar a página)."); ev.target.disabled = false; return;
+      } else if (act === "dados") {
+        const g = (k) => box.querySelector(`[data-d="${k}"]`), nome = g("nome").value.trim(), email = g("email").value.trim().toLowerCase(), setor = g("setor").value;
+        if (!nome) throw new Error("Informe o nome.");
+        if (!email.includes("@")) throw new Error("E-mail inválido.");
+        if (email !== u.email) { // e-mail é o login: muda pela função do servidor
+          try { await chamar({ acao: "editar", id: uid, nome, email }); }
+          catch (e) { throw new Error(/desconhecida/i.test(e.message) ? "Para trocar o e-mail falta atualizar a função 'usuarios' no Supabase (arquivo supabase/functions/usuarios/index.ts). O nome e o setor podem ser salvos sem mudar o e-mail." : e.message); }
+        }
+        const { error } = await sb.from("usuarios").update({ nome, setor }).eq("id", uid); if (error) throw error;
+        const trocou = email !== u.email;
+        Object.assign(u, { nome, email, setor }); renderLista(); reabrir(uid, trocou ? `Dados salvos. A partir de agora ${nome.split(" ")[0]} entra com ${email}.` : "Dados salvos."); return;
       } else if (act === "papAdd") {
         const g = (k) => box.querySelector(`[data-p="${k}"]`);
         const r = { usuario_id: uid, local: g("local").value, papel: g("papel").value, inicio: g("inicio").value || null, fim: g("fim").value || null, substituto: g("substituto").checked };
@@ -164,6 +204,7 @@ export async function telaAdmin(main) {
   // depois de redesenhar, deixa aberta a pessoa que estava sendo editada
   function reabrir(uid, texto) {
     const b = $("uLista").querySelector(`details[data-u="${uid}"]`); if (!b) return;
+    const st = b.closest("details.setor"); if (st) { st.open = true; setAberto.add(st.dataset.st); }
     b.open = true; const m = b.querySelector("[data-msg]"); m.className = "msg"; m.textContent = texto;
   }
 
@@ -172,7 +213,8 @@ export async function telaAdmin(main) {
     const m = $("nMsg"); m.className = "msg"; m.textContent = "Criando…";
     const nome = $("nNome").value.trim(), email = $("nEmail").value.trim(), senha = $("nSenha").value;
     try {
-      await chamar({ acao: "criar", nome, email, senha, admin: $("nAdmin").checked });
+      const r = await chamar({ acao: "criar", nome, email, senha, admin: $("nAdmin").checked });
+      if (r?.id) await sb.from("usuarios").update({ setor: $("nSetor").value }).eq("id", r.id);
       m.textContent = `Acesso criado para ${nome}. E-mail: ${email} · senha provisória: ${senha}. Agora abra o nome dela(e) abaixo e libere os módulos e empresas (ou, para quem só abre OS, o papel na loja).`;
       $("fNovo").reset(); $("nSenha").value = senhaAleatoria();
       await carregar();

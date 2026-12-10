@@ -1,6 +1,6 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210145227";
-import { CARD } from "./config.js?v=20261210145227";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, refAgrupada, ehIntercompany } from "./util.js?v=20261210145227";
+import { sb, empresasVisiveis } from "./app.js?v=20261210160414";
+import { CARD } from "./config.js?v=20261210160414";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, refAgrupada, ehIntercompany } from "./util.js?v=20261210160414";
 
 /* Endividamento — mesma lógica da página ENDIV do BI Alfa.
    Dívida = segmentos 212001/212002 (empréstimos e juros: capital de giro ou financiamento), 212003 (parcelamento de impostos)

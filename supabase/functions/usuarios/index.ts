@@ -1,5 +1,5 @@
 // Função "usuarios": só administradores do sistema podem chamar.
-// acoes: criar {nome,email,senha} | senha {id,senha} | ativo {id,ativo}
+// acoes: criar {nome,email,senha} | senha {id,senha} | ativo {id,ativo} | editar {id,nome,email}
 import { createClient } from "npm:@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const resp = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -29,6 +29,15 @@ Deno.serve(async (req) => {
     const { error } = await admin.auth.admin.updateUserById(b.id, { password: b.senha });
     if (error) return resp({ erro: error.message }, 400);
     await admin.from("usuarios").update({ trocar_senha: true }).eq("id", b.id);
+    return resp({ ok: true });
+  }
+  if (b.acao === "editar") {
+    const email = String(b.email || "").trim().toLowerCase(), nome = String(b.nome || "").trim();
+    if (!b.id || !email.includes("@") || !nome) return resp({ erro: "Informe nome e e-mail." }, 400);
+    const { error } = await admin.auth.admin.updateUserById(b.id, { email, email_confirm: true, user_metadata: { nome } });
+    if (error) return resp({ erro: /already|exists|registered/i.test(error.message) ? "Já existe um usuário com este e-mail." : error.message }, 400);
+    const { error: e2 } = await admin.from("usuarios").update({ nome, email }).eq("id", b.id);
+    if (e2) return resp({ erro: e2.message }, 400);
     return resp({ ok: true });
   }
   if (b.acao === "ativo") {

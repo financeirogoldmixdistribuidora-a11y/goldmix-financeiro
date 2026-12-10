@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210145227";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210145227";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210160414";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261210160414";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };

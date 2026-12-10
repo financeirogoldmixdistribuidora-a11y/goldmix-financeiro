@@ -386,3 +386,15 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .contachk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;justify-content:flex-end}
 .contachk input{min-height:0;width:16px;height:16px;accent-color:var(--navy)}
 .saldos th.off{opacity:.55}
+/* Administração: pessoas por setor */
+.ulist details.setor{border-top:1px solid var(--line);padding:0}
+.ulist details.setor>summary{list-style:none;padding:14px 4px;font:600 16px "Space Grotesk",Inter,sans-serif;color:var(--navy);display:flex;gap:8px;align-items:center}
+.ulist details.setor>summary::-webkit-details-marker{display:none}
+.ulist details.setor>summary .seta{display:inline-block;transition:transform .15s}
+.ulist details.setor[open]>summary .seta{transform:rotate(90deg)}
+.ulist details.setor>summary .mute{font:500 14px Inter,sans-serif}
+.ulist details.setor>details{margin-left:22px}
+.udados{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0 4px}
+.udados label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.udados input{min-width:220px}
+.ufrm{grid-template-columns:repeat(4,minmax(0,1fr)) auto auto}@media(max-width:900px){.ufrm{grid-template-columns:minmax(0,1fr)}}
