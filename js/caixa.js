@@ -1,8 +1,8 @@
 // Caixa (substitui o Caixa do Goldflow): a operadora conta a gaveta (abertura, conferência avulsa, fechamento),
 // lança sangria e intercorrência e confirma suprimento. Gerente e financeiro veem os caixas do dia e se a abertura
 // bate com o fechamento anterior. Gravação só pelas funções do banco (SQL 21).
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210161956";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210161956";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261210163643";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261210163643";
 
 export const CED = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
 const chave = (v) => String(v); // 0.5 → "0.5" (igual ao banco)
@@ -55,7 +55,7 @@ const cedTabela = (c) => { const ks = CED.filter((v) => (c || {})[chave(v)]); re
 // ---------- tela ----------
 export async function telaCaixa(main) {
   const meusLocaisOp = [...new Set(ctx.papeis.filter((p) => p.papel === "operadora").map((p) => p.local))];
-  const souOp = meusLocaisOp.length > 0 && !VER_COMO;
+  const souOp = meusLocaisOp.length > 0; // no "Ver como" a tela aparece igual, só sem gravar
   const gestor = ctx.perfil.admin || podeVer("caixa") || ctx.papeis.some((p) => p.papel === "gerente");
   let LOC = [], NOMES = {}, C = [], M = [], O = [], PEND = [], dia = ymd(new Date()), fLoc = "";
   let meuLocal = meusLocaisOp[0] || "";
@@ -64,7 +64,7 @@ export async function telaCaixa(main) {
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>Caixa</h1><div class="mute">${souOp ? "Conte a gaveta na abertura, quando quiser conferir e no fechamento. Sangria vai para o cofre e o gerente confirma." : "Contagens das operadoras: a abertura de hoje tem que bater com o fechamento anterior."}</div></div>
     ${souOp ? `<div class="bar osacts" style="margin:0">${meusLocaisOp.length > 1 ? `<select id="cxLocal" aria-label="Unidade">${meusLocaisOp.map((l) => `<option value="${l}">${l}</option>`).join("")}</select>` : ""}
-      <button class="pri" data-c="abertura">Abertura</button><button data-c="avulsa">Conferência avulsa</button><button data-c="fechamento">Fechamento</button><button data-c="sangria">Sangria</button><button data-c="ocorrencia">Intercorrência</button></div>` : ""}</div>
+      ${[["abertura", "Abertura", "pri"], ["avulsa", "Conferência avulsa"], ["fechamento", "Fechamento"], ["sangria", "Sangria"], ["ocorrencia", "Intercorrência"]].map(([k, n, c]) => `<button class="${c || ""}" data-c="${k}" ${VER_COMO ? 'disabled title="Modo Ver como: somente leitura"' : ""}>${n}</button>`).join("")}</div>` : ""}</div>
 </div></header>
 ${souOp ? `<section class="band" style="padding-bottom:0"><div class="wrap" id="cxMeu"><p class="mute">Carregando…</p></div></section>` : ""}
 ${gestor ? `<section class="band"><div class="wrap">
@@ -147,7 +147,7 @@ ${gestor ? `<section class="band"><div class="wrap">
         <td>${r.sg.length ? `${fmt(r.sg.reduce((s, x) => s + +x.valor, 0))}${r.sg.some((x) => x.status === "pendente") ? '<div><span class="tag warn">a confirmar</span></div>' : ""}` : ""}</td>
         <td>${r.sp.length ? fmt(r.sp.reduce((s, x) => s + +x.valor, 0)) : ""}</td>
         <td>${r.fe ? `${fmt(+r.fe.total)}<div class="mute">${hora(r.fe.criado_em)}</div>` : '<span class="mute">–</span>'}</td>
-        <td class="l">${r.oc.length ? `<span class="tag warn">${r.oc.length}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="l mute">Nenhuma contagem em ${dmy(dia)}.</td></tr>`}</tbody>`;
+        <td class="l">${r.oc.length ? `<span class="tag warn">${r.oc.length}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="l mute wrapcell">Nenhuma contagem em ${dmy(dia)}. As contagens são lançadas pelas operadoras: quem tem o papel <b>Operadora de caixa</b> numa unidade (Administração → papéis nas lojas) vê nesta tela os botões Abertura, Conferência avulsa, Fechamento e Sangria.</td></tr>`}</tbody>`;
     const div = linhas.filter((r) => r.divergente).length, sem = linhas.filter((r) => !r.ab).length;
     $("cxInfo").textContent = `${linhas.length} caixa(s) em ${dmy(dia)}${div ? ` · ${div} abertura(s) não batem com o fechamento anterior` : linhas.length ? " · todas as aberturas conferidas" : ""}${sem ? ` · ${sem} sem abertura` : ""}`;
     ULT = linhas;
