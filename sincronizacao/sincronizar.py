@@ -24,6 +24,10 @@ ESTADO = os.path.join(PASTA, '.estado.json')
 def agora(): return datetime.datetime.now(datetime.timezone.utc).isoformat()
 def ler_sql(nome): return open(os.path.join(PASTA, 'consultas', nome), encoding='utf-8').read()
 def cl(s): return ' '.join(str(s or '').split()) or None
+def num(v):
+    """Número inteiro ou None (o Volpe às vezes tem número de pedido em branco)."""
+    try: return int(str(v).strip())
+    except (TypeError, ValueError): return None
 def hsh(obj): return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
 def volpe(sql):
@@ -107,8 +111,8 @@ def coleta_lab(dias):
     out = []
     for r in volpe(ler_sql('lab_pedidos.sql').replace('{DIAS}', str(dias))):
         e = LAB_EMP.get(str(r['emp']).strip())
-        if not e: continue
-        out.append({'nr': int(r['nr']), 'empresa': e, 'tipo': r['tipo'], 'cliente': r['cli'], 'otica': cl(r['otica']), 'os_otica': cl(r['os_otica']),
+        if not e or num(r['nr']) is None: continue  # pedido sem número no Volpe: ignora só ele
+        out.append({'nr': num(r['nr']), 'empresa': e, 'tipo': r['tipo'], 'cliente': r['cli'], 'otica': cl(r['otica']), 'os_otica': cl(r['os_otica']),
                     'paciente': cl(r['paciente']), 'medico': cl(r['medico']), 'dt_pedido': r['dt_pedido'], 'entrada': cl(r['entrada']), 'prazo': cl(r['prazo']),
                     'caixa': cl(r['caixa']), 'cor_caixa': cl(r['cor_caixa']), 'valor': round(float(r['valor'] or 0), 2), 'pgto': r['pgto'], 'etapa': cl(r['etapa']),
                     'local': r['local'], 'status': r['status'], 'entregue_em': cl(r['entregue_em']), 'sit_prazo': r['sit_prazo'], 'etapa_op': cl(r['etapa_op']),
@@ -129,9 +133,9 @@ def gravar_lab(rows, st, completa):
     return len(mud)
 
 def coleta_lab_itens(dias):
-    return [{'item': int(r['item']), 'nr': int(r['nr']), 'produto': cl(r['produto']), 'qtd': float(r['qtd'] or 0),
+    return [{'item': num(r['item']), 'nr': num(r['nr']), 'produto': cl(r['produto']), 'qtd': float(r['qtd'] or 0),
              'unit': round(float(r['unit'] or 0), 4), 'total': round(float(r['total'] or 0), 2)}
-            for r in volpe(ler_sql('lab_itens.sql').replace('{DIAS}', str(dias))) if r['nr'] is not None]
+            for r in volpe(ler_sql('lab_itens.sql').replace('{DIAS}', str(dias))) if num(r['nr']) is not None and num(r['item']) is not None]
 
 def rodar_lab(completa, st, mudou):
     """Pedidos do laboratório: a cada minuto os últimos 45 dias; na carga completa 180 dias + itens."""
@@ -160,13 +164,13 @@ def coleta_fiscal():
     out, vistos = [], set()
     for r in volpe(ler_sql('fila_fiscal.sql')):
         e = EMP.get(str(r['emp']).strip())
-        if not e or r['pk'] in vistos: continue  # um pedido pode vir repetido pela visão de etapas
+        if not e or r['pk'] in vistos or num(r['nr']) is None: continue  # um pedido pode vir repetido pela visão de etapas
         vistos.add(r['pk'])
-        out.append({'pk': int(r['pk']), 'nr': int(r['nr']), 'dt_pedido': r['dt_pedido'], 'tipo': r['tipo'], 'empresa': e,
+        out.append({'pk': int(r['pk']), 'nr': num(r['nr']), 'dt_pedido': r['dt_pedido'], 'tipo': r['tipo'], 'empresa': e,
                     'cliente': r['cli'], 'cliente_nome': cl(r['cliente']), 'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'ie': cl(r['ie']),
                     'valor': round(float(r['valor'] or 0), 2), 'recebido': bool(r['recebido']), 'dh_recebido': cl(r['dh_recebido']),
                     'formas': cl(r['formas']), 'dinheiro': bool(r['dinheiro']), 'lab_ok': bool(r['lab_ok']), 'etapa': cl(r['etapa']),
-                    'nr_fiscal': int(r['nr_fiscal']) if r['nr_fiscal'] else None, 'cupom': bool(r['cupom']), 'dh_faturamento': cl(r['dh_faturamento'])})
+                    'nr_fiscal': num(r['nr_fiscal']) or None, 'cupom': bool(r['cupom']), 'dh_faturamento': cl(r['dh_faturamento'])})
     return out
 
 def rodar_fiscal(completa, st, mudou):
