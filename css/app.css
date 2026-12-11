@@ -463,3 +463,18 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 /* menu lateral: rola quando não cabe na tela */
 @media(min-width:861px){.side{overflow-y:auto;overscroll-behavior:contain}.side .who{margin-top:auto}}
 .side::-webkit-scrollbar{width:8px}.side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:8px}
+/* relatório de pagamentos para aprovação */
+.rpagrel .rsub{font:500 13px Inter,sans-serif;color:#5b5f6b;margin-top:4px}
+.rkpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:4px 0 12px}.rkpis div{border:1px solid #d9dbe1;border-radius:8px;padding:6px 10px}
+.rkpis span{display:block;font-size:11px;color:#5b5f6b}.rkpis b{font:700 16px "Space Grotesk",Inter,sans-serif;color:#000064}.rkpis b.neg,.rpagrel .neg{color:#c0261b}
+.rpagrel .rnota{font-size:11px;color:#5b5f6b;margin:4px 0 6px}
+.rpagrel h3.rsec{font:700 15px "Space Grotesk",Inter,sans-serif;color:#000064;margin:16px 0 4px;border-bottom:2px solid #000064;padding-bottom:3px;break-after:avoid}
+.rpagrel h3.rsec span{font:400 11px Inter,sans-serif;color:#5b5f6b;margin-left:6px}
+.rpagrel table.reltab td,.rpagrel table.reltab th{font-size:11px;padding:3px 6px;white-space:normal}
+.rpagrel table.reltab td:last-child,.rpagrel table.reltab th:last-child{white-space:nowrap}
+.rpagrel tr.rseg td{font-weight:600;color:#3a3d8f;background:#f5f6f8}
+.rpagrel tr{break-inside:avoid}
+.rtag{font-size:9px;background:#f14925;color:#fff;border-radius:6px;padding:0 4px}
+.rass{display:flex;justify-content:space-between;gap:20px;margin-top:22px;padding-top:10px;border-top:1px solid #d9dbe1;font-size:12px;break-inside:avoid}
+.rass div:last-child{text-align:center;align-self:end}
+@media print{.rpagrel *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}

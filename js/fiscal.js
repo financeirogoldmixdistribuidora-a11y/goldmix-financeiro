@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211154300";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211154300";
-import { EMP } from "./config.js?v=20261211154300";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211161142";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211161142";
+import { EMP } from "./config.js?v=20261211161142";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -90,6 +90,7 @@ export async function telaFiscal(main) {
   }
 
   function desenhar() {
+    if (!main.isConnected || !$("fKpis")) return; // a pessoa já saiu da página
     kpis();
     const B = daEmp();
     const abas = [...ABAS.map(([k, nm, f]) => [k, nm, B.filter(f).length]), ...(fin ? [["listas", "Listas de clientes", L.filter((c) => c.ativo).length]] : [])];
@@ -294,6 +295,7 @@ export async function telaFiscal(main) {
     Object.assign(r, n ? { marca: n.status, marca_obs: n.observacao, marca_por: n.por, marca_em: n.em } : { marca: null, marca_obs: null, marca_por: null, marca_em: null });
     if (!main.contains(document.activeElement) || !document.activeElement.matches("input,select")) desenhar();
   }).subscribe();
+  window.addEventListener("hashchange", () => { if (!main.isConnected || !$("fKpis")) { clearInterval(t); sb.removeChannel(canal); } });
   const t = setInterval(async () => {
     if (!main.isConnected) { clearInterval(t); sb.removeChannel(canal); return; }
     if (main.contains(document.activeElement) && document.activeElement.matches(".fobsin,.fmarca,#fBusca,#lBusca") || document.querySelector(".modal")) return; // não atrapalha quem está digitando
