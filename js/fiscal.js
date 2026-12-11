@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211144217";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211144217";
-import { EMP } from "./config.js?v=20261211144217";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211145333";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211145333";
+import { EMP } from "./config.js?v=20261211145333";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -25,7 +25,7 @@ export async function telaFiscal(main) {
   const podeMarcar = (e) => !VER_COMO && (ctx.perfil.admin || podeEditar("fiscal", e) || opEmp.has(e));
   let fEmp = (() => { try { const v = localStorage.getItem("fiscal_emp"); return emps.includes(v) ? v : emps.length === 1 ? emps[0] : ""; } catch { return emps.length === 1 ? emps[0] : ""; } })();
   let fAba = "nf", fBusca = "", fMarca = "", fEsp = "", fTipoL = "cupom", fInativos = false, fBuscaL = "";
-  let P = [], L = [], NOMES = {}, atualizado = null;
+  let P = [], L = [], NOMES = {}, atualizado = null, PC = null, fPerc = "40";
   const ini = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const mesNome = new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 
@@ -45,7 +45,7 @@ export async function telaFiscal(main) {
   async function carregar() {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,sincronizado_em")
+      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,perc_fatura,sincronizado_em")
         .gte("dt_pedido", ini).order("nr").range(i, i + 999);
       if (error) throw error; out.push(...data); if (data.length < 1000) break;
     }
@@ -103,11 +103,12 @@ export async function telaFiscal(main) {
       <input type="search" id="fBusca" placeholder="🔍 Nº do pedido, cliente ou código" aria-label="Buscar" value="${esc(fBusca)}">
       ${fAba === "nf" || fAba === "cupom" ? `<select id="fMarca" aria-label="Marcação"><option value="">Todas as marcações</option><option value="_" ${fMarca === "_" ? "selected" : ""}>Sem marcação</option>${Object.entries(MARCAS).filter(([k]) => k !== "feito").map(([k, n]) => `<option value="${k}" ${fMarca === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       ${fAba === "aguard" ? `<select id="fEsp" aria-label="Motivo"><option value="">Todos os motivos</option>${Object.entries(ESPERA).map(([k, n]) => `<option value="${k}" ${fEsp === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
-      <button type="button" id="fExp">Exportar Excel</button></div>`;
+      <button type="button" id="fExp" data-exp>Exportar Excel</button></div>`;
     let tab;
     const emp = !fEmp && emps.length > 1;
     const cli = (r) => `<b>${esc(r.cliente_nome || r.razao || "")}</b> <span class="mute">${r.cliente ?? ""}</span>${r.obs_lista ? `<div class="fobs">⚠ ${esc(r.obs_lista)}</div>` : ""}`;
-    const pq = (r) => r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "";
+    const pct = (r) => r.perc_fatura != null && r.destino !== "EMITIR_CUPOM" ? ` <span class="tag hot" title="Cadastro comercial: fatura ${fmt(r.perc_fatura)}% do pedido">NF ${(+r.perc_fatura).toLocaleString("pt-BR")}%</span>` : "";
+    const pq = (r) => pct(r) + (r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "");
     const ped = (r) => `<button type="button" class="link fcopia" data-nr="${r.nr}" title="Copiar o nº do pedido">${r.nr}</button>`;
     if (fAba === "nf" || fAba === "cupom") {
       tab = `<thead><tr><th class="l">Pedido</th><th class="l">Data</th>${emp ? '<th class="l">Unid.</th>' : ""}<th class="l">Cliente</th><th>Valor</th><th class="l">Pagamento</th><th class="l">Marcação</th><th class="l">Observação</th></tr></thead><tbody>` +
@@ -166,20 +167,49 @@ export async function telaFiscal(main) {
   }
 
   // ---------------- listas de clientes ----------------
+  async function carregarPerc() {
+    const out = [];
+    for (let i = 0; ; i += 1000) {
+      const { data, error } = await sb.from("fiscal_percentual").select("cliente,nome,razao,cnpj,ie,perc_cadastrado,perc,alterado_em,ultimo_pedido").order("nome").range(i, i + 999);
+      if (error) throw error; out.push(...data); if (data.length < 1000) break;
+    }
+    PC = out;
+  }
+  const chipsListas = () => `<div class="chips" role="group" aria-label="Lista">${Object.entries(TIPOL).map(([k, n]) => `<button type="button" data-t="${k}" aria-pressed="${k === fTipoL}">${n}<span class="cnt">${L.filter((c) => c.tipo === k && c.ativo).length}</span></button>`).join("")}<button type="button" data-t="perc" aria-pressed="${fTipoL === "perc"}">Faturamento % (Volpe)${PC ? `<span class="cnt">${PC.length}</span>` : ""}</button></div>`;
+  function ligarChips() { $("fCorpo").querySelector(".chips").onclick = (e) => { const b = e.target.closest("button[data-t]"); if (b) { fTipoL = b.dataset.t; desenhar(); } }; }
+  function desenharPerc() {
+    if (!PC) { $("fCorpo").innerHTML = chipsListas() + '<p class="mute">Carregando…</p>'; ligarChips(); carregarPerc().then(desenhar).catch((err) => { $("fCorpo").innerHTML = chipsListas() + `<p class="msg err">${esc(limpaErro(err))}</p>`; ligarChips(); }); return; }
+    const q = fBuscaL.trim().toUpperCase(), naCupom = new Set(L.filter((c) => c.tipo === "cupom" && c.ativo && c.cod_cliente != null).map((c) => c.cod_cliente));
+    const percs = [...new Set(PC.map((c) => String(+c.perc)))].sort((a, b) => a - b);
+    const R = PC.filter((c) => (!fPerc || String(+c.perc) === fPerc) && (!q || (c.nome || "").toUpperCase().includes(q) || (c.razao || "").toUpperCase().includes(q) || String(c.cliente).includes(q)));
+    $("fCorpo").innerHTML = chipsListas() + `<p class="mute" style="margin:4px 0 12px">Clientes cujo cadastro comercial no Volpe não está em 100% de nota (em branco vale 40%). Vem do Volpe a cada 30 min — para mudar, altere o cadastro comercial do cliente no Volpe.</p>
+      <div class="osfil"><input type="search" id="lBusca" placeholder="🔍 Nome, razão social ou código" aria-label="Buscar" value="${esc(fBuscaL)}">
+        <select id="pPerc" aria-label="Percentual"><option value="">Todos os percentuais</option>${percs.map((x) => `<option value="${x}" ${x === fPerc ? "selected" : ""}>${(+x).toLocaleString("pt-BR")}%</option>`).join("")}</select>
+        <button type="button" id="fExp" data-exp>Exportar Excel</button></div>
+      ${R.length ? `<div class="scroll"><table id="pTab"><thead><tr><th class="l">Cliente</th><th>Cód.</th><th class="l">CNPJ/CPF</th><th>% nota</th><th class="l">No cadastro</th><th class="l">Último pedido</th><th class="l">Lista de cupom</th></tr></thead><tbody>${
+        R.slice(0, 1000).map((c) => `<tr><td class="wrapcell"><b>${esc(c.nome || "")}</b>${c.razao && c.razao !== c.nome ? `<div class="mute">${esc(c.razao)}</div>` : ""}</td><td>${c.cliente}</td><td class="l">${esc(c.cnpj || "")}</td>
+          <td><b>${(+c.perc).toLocaleString("pt-BR")}%</b></td><td class="l mute">${c.perc_cadastrado == null || +c.perc_cadastrado === 0 ? "em branco" : (+c.perc_cadastrado).toLocaleString("pt-BR") + "%"}</td>
+          <td class="l">${dmy(c.ultimo_pedido)}</td><td class="l">${naCupom.has(c.cliente) ? '<span class="tag">sim</span>' : ""}</td></tr>`).join("")}</tbody></table></div>${R.length > 1000 ? `<p class="mute">Mostrando 1.000 de ${R.length}. Use a busca.</p>` : `<p class="mute">${R.length} clientes</p>`}` : '<p class="mute" style="padding:18px 0">Nenhum cliente.</p>'}`;
+    ligarChips();
+    $("lBusca").oninput = (e) => { fBuscaL = e.target.value; const p = e.target.selectionStart; desenhar(); $("lBusca").focus(); $("lBusca").setSelectionRange(p, p); };
+    $("pPerc").onchange = (e) => { fPerc = e.target.value; desenhar(); };
+    $("fExp").onclick = () => { if (!window.XLSX) return; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(R.map((c) => ({ Cliente: c.nome, "Razão social": c.razao, "Cód": c.cliente, "CNPJ/CPF": c.cnpj, "Inscrição estadual": c.ie || "", "% nota": +c.perc, "No cadastro": c.perc_cadastrado == null || +c.perc_cadastrado === 0 ? "em branco" : +c.perc_cadastrado, "Último pedido": dmy(c.ultimo_pedido), "Lista de cupom": naCupom.has(c.cliente) ? "sim" : "" }))), "Faturamento"); XLSX.writeFile(wb, `Clientes faturamento ${fPerc ? fPerc + "%" : "todos"} ${ymd(new Date())}.xlsx`); };
+  }
   function desenharListas() {
+    if (fTipoL === "perc") return desenharPerc();
     const ed = editaListas(), q = fBuscaL.trim().toUpperCase();
     const R = L.filter((c) => c.tipo === fTipoL && (fInativos || c.ativo) && (!q || c.nome.toUpperCase().includes(q) || String(c.cod_cliente ?? "").includes(q) || (c.motivo || "").toUpperCase().includes(q)));
     const semCod = L.filter((c) => c.tipo === fTipoL && c.ativo && c.cod_cliente == null).length;
-    $("fCorpo").innerHTML = `<div class="chips" role="group" aria-label="Lista">${Object.entries(TIPOL).map(([k, n]) => `<button type="button" data-t="${k}" aria-pressed="${k === fTipoL}">${n}<span class="cnt">${L.filter((c) => c.tipo === k && c.ativo).length}</span></button>`).join("")}</div>
+    $("fCorpo").innerHTML = `${chipsListas()}
       <p class="mute" style="margin:4px 0 12px">Clientes nesta lista: ${TIPOL_DESC[fTipoL]}. Com código, vale para aquele código; sem código, vale para o nome exato do cadastro.${semCod ? ` <b>${semCod} sem código</b> — preencha quando puder, o nome pode mudar no cadastro.` : ""}</p>
       <div class="osfil"><input type="search" id="lBusca" placeholder="🔍 Nome, código ou motivo" aria-label="Buscar na lista" value="${esc(fBuscaL)}">
         <label class="mute" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="lInat" ${fInativos ? "checked" : ""} style="min-height:0;width:18px;height:18px"> mostrar desativados</label>
-        ${ed ? `<button type="button" class="pri" id="lNovo">+ Adicionar cliente</button><button type="button" id="lImp">Importar planilha</button>` : ""}<button type="button" id="fExp">Exportar Excel</button></div>
+        ${ed ? `<button type="button" class="pri" id="lNovo">+ Adicionar cliente</button><button type="button" id="lImp">Importar planilha</button>` : ""}<button type="button" id="fExp" data-exp>Exportar Excel</button></div>
       ${R.length ? `<div class="scroll"><table id="lTab"><thead><tr><th class="l">Cliente</th><th>Cód.</th><th class="l">Motivo</th><th class="l">Observação</th><th class="l">Alterado</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>${
         R.slice(0, 500).map((c) => `<tr data-id="${c.id}" class="${c.ativo ? "" : "inativo"}"><td class="wrapcell">${esc(c.nome)}${c.ativo ? "" : ' <span class="tag">desativado</span>'}</td><td>${c.cod_cliente ?? '<span class="tag">sem código</span>'}</td>
           <td class="l">${esc(c.motivo || "")}</td><td class="wrapcell">${esc(c.observacao || "")}</td><td class="l mute">${esc(NOMES[c.alterado_por || c.criado_por] || "")} ${dmy((c.alterado_em || c.criado_em || "").slice(0, 10))}</td>
           ${ed ? `<td><button type="button" class="link lEd">editar</button></td>` : ""}</tr>`).join("")}</tbody></table></div>${R.length > 500 ? `<p class="mute">Mostrando 500 de ${R.length}. Use a busca para achar o cliente.</p>` : ""}` : `<p class="mute" style="padding:18px 0">Nenhum cliente${q ? " com essa busca" : " nesta lista"}.</p>`}`;
-    $("fCorpo").querySelector(".chips").onclick = (e) => { const b = e.target.closest("button[data-t]"); if (b) { fTipoL = b.dataset.t; desenhar(); } };
+    ligarChips();
     $("lBusca").oninput = (e) => { fBuscaL = e.target.value; const p = e.target.selectionStart; desenhar(); $("lBusca").focus(); $("lBusca").setSelectionRange(p, p); };
     $("lInat").onchange = (e) => { fInativos = e.target.checked; desenhar(); };
     $("fExp").onclick = () => exportar(R);
@@ -192,7 +222,7 @@ export async function telaFiscal(main) {
   function formCliente(c) {
     const m = document.createElement("div"); m.className = "modal"; document.body.appendChild(m);
     m.innerHTML = `<form class="card osmodal"><h2>${c ? "Editar cliente da lista" : "Adicionar cliente a uma lista"}</h2>
-      <label>Lista<select id="cTipo">${Object.entries(TIPOL).map(([k, n]) => `<option value="${k}" ${(c?.tipo || fTipoL) === k ? "selected" : ""}>${n} — ${TIPOL_DESC[k]}</option>`).join("")}</select></label>
+      <label>Lista<select id="cTipo">${Object.entries(TIPOL).map(([k, n]) => `<option value="${k}" ${(c?.tipo || (fTipoL === "perc" ? "cupom" : fTipoL)) === k ? "selected" : ""}>${n} — ${TIPOL_DESC[k]}</option>`).join("")}</select></label>
       <label>Código do cliente no Volpe<input id="cCod" inputmode="numeric" value="${c?.cod_cliente ?? ""}" placeholder="ex.: 10107"></label>
       <label>Nome<input id="cNome" required value="${esc(c?.nome || "")}"></label>
       <label>Motivo<input id="cMot" list="cMotL" value="${esc(c?.motivo || "")}"><datalist id="cMotL">${MOTIVOS.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></label>

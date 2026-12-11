@@ -1,9 +1,9 @@
 // Prestação de Contas (o "caderninho" do gerente): Cofre / caixa interno, Troco e Despesas de cada loja.
 // Sangria confirmada entra sozinha no cofre; suprimento confirmado sai sozinho do troco; despesas com foto do recibo;
 // o Lucas define o segmento e marca lançado no Volpe; depósito no banco pedido pelo financeiro. SQL 21.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211144217";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211144217";
-import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261211144217";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211145333";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211145333";
+import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261211145333";
 
 const CONTA = { cofre: "Cofre (caixa interno)", troco: "Troco", despesas: "Despesas" };
 const NAT = { sangria: "Sangria", suprimento: "Suprimento", transferencia: "Transferência", despesa: "Despesa", deposito: "Depósito no banco", ajuste: "Ajuste" };
@@ -22,7 +22,7 @@ export async function telaPrestacao(main) {
 <section class="band"><div class="wrap">
   <div id="pcAvisos"></div>
   <div class="card">
-    <div class="ahead"><h2>Lançamentos</h2><button type="button" id="pcExp">Exportar Excel</button></div>
+    <div class="ahead"><h2>Lançamentos</h2><button type="button" id="pcExp" data-exp>Exportar Excel</button></div>
     <div class="osfil" style="margin-top:10px">
       <input type="search" id="pcBusca" placeholder="🔍 Buscar descrição, pessoa, categoria…" aria-label="Buscar">
       <select id="pcConta" aria-label="Conta"><option value="">Todas as contas</option>${Object.entries(CONTA).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select>

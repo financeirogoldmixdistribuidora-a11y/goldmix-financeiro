@@ -1,24 +1,24 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211144217";
-import { $, esc, ymd } from "./util.js?v=20261211144217";
-import { telaPagamentos } from "./pagamentos.js?v=20261211144217";
-import { telaAdmin } from "./admin.js?v=20261211144217";
-import { telaFluxo } from "./fluxo.js?v=20261211144217";
-import { telaContas } from "./contas.js?v=20261211144217";
-import { telaSugestoes } from "./sugestoes.js?v=20261211144217";
-import { telaEndiv } from "./endiv.js?v=20261211144217";
-import { telaFechamento } from "./fechamento.js?v=20261211144217";
-import { telaDre } from "./dre.js?v=20261211144217";
-import { telaAtendimento } from "./atendimento.js?v=20261211144217";
-import { telaCobranca } from "./cobranca.js?v=20261211144217";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211144217";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211144217";
-import { abrirBusca } from "./busca.js?v=20261211144217";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261211144217";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211144217";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211144217";
-import { telaCredito, veCredito } from "./credito.js?v=20261211144217";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211144217";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211145333";
+import { $, esc, ymd } from "./util.js?v=20261211145333";
+import { telaPagamentos } from "./pagamentos.js?v=20261211145333";
+import { telaAdmin } from "./admin.js?v=20261211145333";
+import { telaFluxo } from "./fluxo.js?v=20261211145333";
+import { telaContas } from "./contas.js?v=20261211145333";
+import { telaSugestoes } from "./sugestoes.js?v=20261211145333";
+import { telaEndiv } from "./endiv.js?v=20261211145333";
+import { telaFechamento } from "./fechamento.js?v=20261211145333";
+import { telaDre } from "./dre.js?v=20261211145333";
+import { telaAtendimento } from "./atendimento.js?v=20261211145333";
+import { telaCobranca } from "./cobranca.js?v=20261211145333";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211145333";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211145333";
+import { abrirBusca } from "./busca.js?v=20261211145333";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261211145333";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211145333";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211145333";
+import { telaCredito, veCredito } from "./credito.js?v=20261211145333";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211145333";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -44,6 +44,13 @@ export function sairVerComo() { sessionStorage.removeItem("ver_como"); location.
 // o que a pessoa pode ver/editar
 export const podeVer = (mod, emp) => ctx.perfil?.admin || ctx.perms.some((p) => p.modulo === mod && (!emp || p.empresa === emp));
 export const podeEditar = (mod, emp) => ctx.perfil?.admin || ctx.perms.some((p) => p.modulo === mod && p.pode_editar && (!emp || p.empresa === emp));
+// Exportar para Excel: operadora de caixa não exporta (a menos que também tenha algum módulo do financeiro)
+export const podeExportar = () => ctx.perfil?.admin || ctx.perms.length > 0 || !ctx.papeis.some((p) => p.papel === "operadora");
+function travarExportacao() {
+  const bloq = !podeExportar();
+  document.body.classList.toggle("semExportar", bloq); // esconde todo botão marcado com data-exp
+  if (bloq && window.XLSX && !window.XLSX.__travado) { window.XLSX.writeFile = () => alert("Exportação não liberada para o seu acesso."); window.XLSX.__travado = true; }
+}
 export const empresasVisiveis = (mod) => EMP.filter(([k]) => podeVer(mod, k));
 
 const app = $("app");
@@ -204,6 +211,7 @@ async function iniciar() {
   if (VER_COMO && !perfil) { sessionStorage.removeItem("ver_como"); location.reload(); return; }
   if (!perfil || (!perfil.ativo && !VER_COMO)) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
   ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || []; { const h = ymd(new Date()); ctx.papeis = (papeis || []).filter((r) => (!r.inicio || r.inicio <= h) && (!r.fim || r.fim >= h)); }
+  travarExportacao();
   rota();
   if (!VER_COMO) iniciarNotificacoes().catch(() => {});
 }

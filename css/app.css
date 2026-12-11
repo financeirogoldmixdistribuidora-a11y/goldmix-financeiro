@@ -459,3 +459,4 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .crform legend{font:600 15px "Space Grotesk",Inter,sans-serif;color:var(--navy);padding:0 6px}
 .crform small{font-size:12px}.crform .bad{border-color:var(--hot)!important;outline:2px solid #fde2da}
 .crform .osform2{align-items:start}
+.semExportar [data-exp]{display:none!important}

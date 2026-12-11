@@ -1,8 +1,8 @@
 // Caixa (substitui o Caixa do Goldflow): a operadora conta a gaveta (abertura, conferência avulsa, fechamento),
 // lança sangria e intercorrência e confirma suprimento. Gerente e financeiro veem os caixas do dia e se a abertura
 // bate com o fechamento anterior. Gravação só pelas funções do banco (SQL 21).
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211144217";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211144217";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211145333";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211145333";
 
 export const CED = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
 const chave = (v) => String(v); // 0.5 → "0.5" (igual ao banco)
@@ -72,7 +72,7 @@ ${gestor ? `<section class="band"><div class="wrap">
   <div class="card">
     <div class="ahead"><h2>Caixas do dia</h2><div class="osfil" style="margin:0">
       <button type="button" id="cxAnt" aria-label="Dia anterior">◀</button><input type="date" id="cxDia" value="${dia}" aria-label="Dia"><button type="button" id="cxProx" aria-label="Próximo dia">▶</button>
-      <select id="cxLoc" aria-label="Unidade"><option value="">Todas as unidades</option></select><button type="button" id="cxExp">Exportar contagens</button></div></div>
+      <select id="cxLoc" aria-label="Unidade"><option value="">Todas as unidades</option></select><button type="button" id="cxExp" data-exp>Exportar contagens</button></div></div>
     <div class="scroll"><table id="cxTab" class="ostab"></table></div><div class="mute" id="cxInfo"></div>
   </div></div></section>` : ""}
 <div class="ov" id="cxOv"><div class="pane" id="cxPane" role="dialog" aria-modal="true"></div></div>`;

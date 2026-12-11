@@ -192,9 +192,26 @@ def rodar_fiscal(completa, st, mudou):
     except Exception as ex:  # não derruba o resto da sincronização
         log('fiscal_fila', 0, False, str(ex)); registrar_local(f'ERRO fiscal_fila {ex}')
 
+def rodar_percentual(completa, st, mudou):
+    """Percentual de faturamento dos clientes (cadastro comercial): só na carga completa (a cada 30 min)."""
+    if not completa: return
+    try:
+        rows = [{'cliente': int(r['cli']), 'nome': cl(r['nome']), 'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'ie': cl(r['ie']),
+                 'perc_cadastrado': float(r['perc_cad']) if r['perc_cad'] is not None else None, 'perc': float(r['perc'] or 0),
+                 'alterado_em': cl(r['alterado']), 'ultimo_pedido': cl(r['ultimo_pedido'])} for r in volpe(ler_sql('clientes_percentual.sql'))]
+        h = hsh(rows)
+        if st.get('percentual') == h: return
+        ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in rows]
+        for i in range(0, len(rows), 1000): api('POST', 'fiscal_percentual?on_conflict=cliente', rows[i:i+1000], 'resolution=merge-duplicates')
+        api('DELETE', 'fiscal_percentual?sincronizado_em=lt.' + urllib.parse.quote(ts))
+        st['percentual'] = h; mudou.append(f'fiscal_percentual: {len(rows)} clientes'); log('fiscal_percentual', len(rows), True)
+    except Exception as ex:
+        log('fiscal_percentual', 0, False, str(ex)); registrar_local(f'ERRO fiscal_percentual {ex}')
+
 def rodar(completa, st):
     mudou = []
     rodar_fiscal(completa, st, mudou)
+    rodar_percentual(completa, st, mudou)
     t = coleta_titulos(); h = hsh(t)
     if completa or st.get('titulos') != h:
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')

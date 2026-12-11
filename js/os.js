@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211144217";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261211144217";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211145333";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261211145333";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -83,7 +83,7 @@ async function telaOS(main, modo) {
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>${titulo}</h1><div class="mute">${sub}</div></div>
-    <div class="bar osacts" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova" ${VER_COMO ? 'disabled title="Modo Ver como: somente leitura"' : ""}>+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp">Exportar</button></div></div>
+    <div class="bar osacts" style="margin:0">${podeCriar() ? `<button class="pri" id="oNova" ${VER_COMO ? 'disabled title="Modo Ver como: somente leitura"' : ""}>+ ${modo === "vou" ? "Novo voucher" : "Nova solicitação"}</button>` : ""}<button id="oExp" data-exp>Exportar</button></div></div>
   <div class="kpis" id="oKpis"></div>
 </div></header>
 <section class="band"><div class="wrap card">
