@@ -479,3 +479,4 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .rass div:last-child{text-align:center;align-self:end}
 @media print{.rpagrel *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .navb[hidden]{display:none}.side nav details.grupo>summary .navb{font-size:10px;letter-spacing:0;vertical-align:1px}
+header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.35)}header.hero .fEmpC button[aria-pressed=true]{background:#fff;color:var(--navy);border-color:#fff}header.hero .fEmpC .cnt{background:rgba(255,255,255,.2);color:#fff}header.hero .fEmpC button[aria-pressed=true] .cnt{background:var(--hot);color:#fff}

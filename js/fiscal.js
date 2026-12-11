@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211164531";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211164531";
-import { EMP } from "./config.js?v=20261211164531";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211164740";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211164740";
+import { EMP } from "./config.js?v=20261211164740";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -23,7 +23,9 @@ export async function telaFiscal(main) {
   const emps = EMP.filter(([k]) => ctx.perfil.admin || podeVer("fiscal", k) || opEmp.has(k)).map(([k]) => k);
   const fin = ctx.perfil.admin || (podeVer("fiscal") && !ehOperadora()); // financeiro: totais, listas e Faturamento %; operadora: só a fila
   const podeMarcar = (e) => !VER_COMO && (ctx.perfil.admin || podeEditar("fiscal", e) || opEmp.has(e));
-  let fEmp = (() => { try { const v = localStorage.getItem("fiscal_emp"); return emps.includes(v) ? v : emps.length === 1 ? emps[0] : ""; } catch { return emps.length === 1 ? emps[0] : ""; } })();
+  // unidade aberta: a última escolhida; senão a loja da própria operadora; nunca tudo misturado para quem não é do financeiro
+  const minhaEmp = (() => { const ls = (locs || []).filter((l) => l.ativo && ctx.papeis.some((p) => p.papel === "operadora" && p.local === l.codigo)); const prop = ls.find((l) => l.codigo === l.empresa) || ls[0]; return prop ? prop.empresa : null; })();
+  let fEmp = (() => { let v = null; try { v = localStorage.getItem("fiscal_emp"); } catch {} if (v === "" && fin) return ""; if (emps.includes(v)) return v; return emps.includes(minhaEmp) ? minhaEmp : emps[0] || ""; })();
   let fAba = "nf", fBusca = "", fMarca = "", fEsp = "", fTipoL = "cupom", fInativos = false, fBuscaL = "";
   let P = [], L = [], NOMES = {}, atualizado = null, PC = null, fPerc = "40";
   const ini = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -32,7 +34,7 @@ export async function telaFiscal(main) {
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>Fiscal · emissão de NF e cupom</h1><div class="mute">Pedidos de ${esc(mesNome)} já liberados para emitir. Emita no Volpe/Vixen e marque aqui — quando o Volpe registrar, o pedido sai da fila sozinho.</div></div>
-    <div class="filters">${emps.length > 1 ? `<label class="mute">Unidade<br><select id="fEmp"><option value="">Todas</option>${emps.map((k) => `<option value="${k}" ${k === fEmp ? "selected" : ""}>${esc(short(k))}</option>`).join("")}</select></label>` : ""}</div></div>
+    <div class="filters">${emps.length > 1 ? `<div class="chips fEmpC" id="fEmpC" role="group" aria-label="Unidade"></div>` : ""}</div></div>
   <div class="kpis kpi6" id="fKpis"></div>
   <div class="mute" id="fSync" style="margin-top:10px"></div>
 </div></header>
@@ -40,7 +42,7 @@ export async function telaFiscal(main) {
   <div class="abas" id="fAbas" role="tablist" aria-label="Listas"></div>
   <div id="fCorpo"></div>
 </div></section>`;
-  if ($("fEmp")) $("fEmp").onchange = (e) => { fEmp = e.target.value; try { localStorage.setItem("fiscal_emp", fEmp); } catch {} desenhar(); };
+  if ($("fEmpC")) $("fEmpC").onclick = (e) => { const b = e.target.closest("button[data-emp]"); if (!b) return; fEmp = b.dataset.emp; try { localStorage.setItem("fiscal_emp", fEmp); } catch {} desenhar(); };
 
   async function carregar() {
     const out = [];
@@ -91,6 +93,10 @@ export async function telaFiscal(main) {
 
   function desenhar() {
     if (!main.isConnected || !$("fKpis")) return; // a pessoa já saiu da página
+    if ($("fEmpC")) { // uma unidade por vez, com quantos pedidos faltam emitir em cada uma
+      const falta = (k) => P.filter((r) => (!k || r.empresa === k) && (r.destino === "EMITIR_NF" || r.destino === "EMITIR_CUPOM") && r.marca !== "feito").length;
+      $("fEmpC").innerHTML = [...emps.map((k) => [k, short(k)]), ...(fin ? [["", "Todas"]] : [])].map(([k, n]) => `<button type="button" data-emp="${k}" aria-pressed="${k === fEmp}">${esc(n)}<span class="cnt">${falta(k)}</span></button>`).join("");
+    }
     kpis();
     const B = daEmp();
     const abas = [...ABAS.map(([k, nm, f]) => [k, nm, B.filter(f).length]), ...(fin ? [["listas", "Listas de clientes", L.filter((c) => c.ativo).length]] : [])];
