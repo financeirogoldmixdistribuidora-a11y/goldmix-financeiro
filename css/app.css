@@ -480,3 +480,8 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 @media print{.rpagrel *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .navb[hidden]{display:none}.side nav details.grupo>summary .navb{font-size:10px;letter-spacing:0;vertical-align:1px}
 header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.35)}header.hero .fEmpC button[aria-pressed=true]{background:#fff;color:var(--navy);border-color:#fff}header.hero .fEmpC .cnt{background:rgba(255,255,255,.2);color:#fff}header.hero .fEmpC button[aria-pressed=true] .cnt{background:var(--hot);color:#fff}
+/* manuais */
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.mcard{display:flex;gap:14px;align-items:flex-start}.mcard h2{font-size:18px;margin:0 0 2px}.mico{font-size:30px;line-height:1}
+.mup{cursor:pointer;font-size:14px}.mup .link{text-decoration:underline dotted}
+.mview{padding:0;overflow:hidden}.mview iframe{display:block;width:100%;height:calc(100vh - 190px);min-height:520px;border:0}.mview p{padding:16px}
