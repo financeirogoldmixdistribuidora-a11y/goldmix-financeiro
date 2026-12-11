@@ -1,8 +1,8 @@
 // Caixa (substitui o Caixa do Goldflow): a operadora conta a gaveta (abertura, conferência avulsa, fechamento),
 // lança sangria e intercorrência e confirma suprimento. Gerente e financeiro veem os caixas do dia e se a abertura
 // bate com o fechamento anterior. Gravação só pelas funções do banco (SQL 21).
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211111128";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211111128";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211125750";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211125750";
 
 export const CED = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
 const chave = (v) => String(v); // 0.5 → "0.5" (igual ao banco)

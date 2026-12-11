@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261211111128";
-import { $, esc, when, short } from "./util.js?v=20261211111128";
+import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261211125750";
+import { $, esc, when, short } from "./util.js?v=20261211125750";
 
 /* Comentários sobre títulos: o diretor comenta (ex.: "jogar o vencimento para março"), o financeiro faz no Volpe e marca como executado.
    Qualquer elemento com data-cmt='{"m":"fluxo","e":"FOR","id":123,"r":"resumo"}' abre a janela de comentário. */
