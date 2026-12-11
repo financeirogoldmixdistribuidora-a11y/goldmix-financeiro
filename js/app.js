@@ -1,24 +1,24 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211153313";
-import { $, esc, ymd } from "./util.js?v=20261211153313";
-import { telaPagamentos } from "./pagamentos.js?v=20261211153313";
-import { telaAdmin } from "./admin.js?v=20261211153313";
-import { telaFluxo } from "./fluxo.js?v=20261211153313";
-import { telaContas } from "./contas.js?v=20261211153313";
-import { telaSugestoes } from "./sugestoes.js?v=20261211153313";
-import { telaEndiv } from "./endiv.js?v=20261211153313";
-import { telaFechamento } from "./fechamento.js?v=20261211153313";
-import { telaDre } from "./dre.js?v=20261211153313";
-import { telaAtendimento } from "./atendimento.js?v=20261211153313";
-import { telaCobranca } from "./cobranca.js?v=20261211153313";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211153313";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211153313";
-import { abrirBusca } from "./busca.js?v=20261211153313";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261211153313";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211153313";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211153313";
-import { telaCredito, veCredito } from "./credito.js?v=20261211153313";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211153313";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211154300";
+import { $, esc, ymd } from "./util.js?v=20261211154300";
+import { telaPagamentos } from "./pagamentos.js?v=20261211154300";
+import { telaAdmin } from "./admin.js?v=20261211154300";
+import { telaFluxo } from "./fluxo.js?v=20261211154300";
+import { telaContas } from "./contas.js?v=20261211154300";
+import { telaSugestoes } from "./sugestoes.js?v=20261211154300";
+import { telaEndiv } from "./endiv.js?v=20261211154300";
+import { telaFechamento } from "./fechamento.js?v=20261211154300";
+import { telaDre } from "./dre.js?v=20261211154300";
+import { telaAtendimento } from "./atendimento.js?v=20261211154300";
+import { telaCobranca } from "./cobranca.js?v=20261211154300";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211154300";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211154300";
+import { abrirBusca } from "./busca.js?v=20261211154300";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261211154300";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211154300";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211154300";
+import { telaCredito, veCredito } from "./credito.js?v=20261211154300";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211154300";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -44,8 +44,9 @@ export function sairVerComo() { sessionStorage.removeItem("ver_como"); location.
 // o que a pessoa pode ver/editar
 export const podeVer = (mod, emp) => ctx.perfil?.admin || ctx.perms.some((p) => p.modulo === mod && (!emp || p.empresa === emp));
 export const podeEditar = (mod, emp) => ctx.perfil?.admin || ctx.perms.some((p) => p.modulo === mod && p.pode_editar && (!emp || p.empresa === emp));
-// Exportar para Excel: operadora de caixa não exporta (a menos que também tenha algum módulo do financeiro)
-export const podeExportar = () => ctx.perfil?.admin || ctx.perms.length > 0 || !ctx.papeis.some((p) => p.papel === "operadora");
+// Operadora de caixa (papel ativo em alguma loja): não exporta nada nem vê dados reservados ao financeiro, mesmo tendo outros módulos.
+export const ehOperadora = () => !ctx.perfil?.admin && ctx.papeis.some((p) => p.papel === "operadora");
+export const podeExportar = () => !ehOperadora();
 function travarExportacao() {
   const bloq = !podeExportar();
   document.body.classList.toggle("semExportar", bloq); // esconde todo botão marcado com data-exp

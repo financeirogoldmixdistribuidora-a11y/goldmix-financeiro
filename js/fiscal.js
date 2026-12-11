@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211153313";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211153313";
-import { EMP } from "./config.js?v=20261211153313";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211154300";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211154300";
+import { EMP } from "./config.js?v=20261211154300";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -15,13 +15,13 @@ const limpaErro = (e) => { const t = e?.message || String(e); return /row-level 
 
 // quem vê: módulo fiscal (financeiro) ou operadora de caixa
 export const veFiscal = () => ctx.perfil.admin || podeVer("fiscal") || ctx.papeis.some((p) => p.papel === "operadora");
-const editaListas = () => !VER_COMO && (ctx.perfil.admin || ctx.perms.some((p) => p.modulo === "fiscal" && p.pode_editar));
+const editaListas = () => !VER_COMO && (ctx.perfil.admin || (!ehOperadora() && ctx.perms.some((p) => p.modulo === "fiscal" && p.pode_editar)));
 
 export async function telaFiscal(main) {
   const { data: locs } = await sb.from("os_locais").select("codigo,empresa,ativo");
   const opEmp = new Set((locs || []).filter((l) => l.ativo && ctx.papeis.some((p) => p.papel === "operadora" && p.local === l.codigo)).map((l) => l.empresa));
   const emps = EMP.filter(([k]) => ctx.perfil.admin || podeVer("fiscal", k) || opEmp.has(k)).map(([k]) => k);
-  const fin = ctx.perfil.admin || podeVer("fiscal"); // financeiro vê valores totais; operadora só quantidades
+  const fin = ctx.perfil.admin || (podeVer("fiscal") && !ehOperadora()); // financeiro: totais, listas e Faturamento %; operadora: só a fila
   const podeMarcar = (e) => !VER_COMO && (ctx.perfil.admin || podeEditar("fiscal", e) || opEmp.has(e));
   let fEmp = (() => { try { const v = localStorage.getItem("fiscal_emp"); return emps.includes(v) ? v : emps.length === 1 ? emps[0] : ""; } catch { return emps.length === 1 ? emps[0] : ""; } })();
   let fAba = "nf", fBusca = "", fMarca = "", fEsp = "", fTipoL = "cupom", fInativos = false, fBuscaL = "";
@@ -92,7 +92,7 @@ export async function telaFiscal(main) {
   function desenhar() {
     kpis();
     const B = daEmp();
-    const abas = [...ABAS.map(([k, nm, f]) => [k, nm, B.filter(f).length]), ...(ctx.perfil.admin || podeVer("fiscal") ? [["listas", "Listas de clientes", L.filter((c) => c.ativo).length]] : [])];
+    const abas = [...ABAS.map(([k, nm, f]) => [k, nm, B.filter(f).length]), ...(fin ? [["listas", "Listas de clientes", L.filter((c) => c.ativo).length]] : [])];
     $("fAbas").innerHTML = abas.map(([k, nm, c]) => `<button role="tab" data-a="${k}" aria-selected="${k === fAba}">${nm}<span class="cnt">${c}</span></button>`).join("");
     if (fAba === "listas") return desenharListas();
     const f = ABAS.find((a) => a[0] === fAba)[2];
