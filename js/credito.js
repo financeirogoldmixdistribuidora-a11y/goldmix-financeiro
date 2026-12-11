@@ -1,8 +1,8 @@
 // Solicitações de Análise de Crédito (SQL 24). Quem tem o módulo "credito" em "Ver" abre e acompanha só as próprias;
 // "Ver e lançar" (financeiro) vê todas, edita, marca as etapas e cuida da lista de vendedores.
 // Dados pessoais do titular MEI ficam em outra tabela e só são lidos ao abrir a solicitação.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211162336";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211162336";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211163212";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211163212";
 
 const CICLOS = ["Semanal", "Quinzenal", "Mensal", "Atacado"];
 const CIVIL = ["Solteiro(a)", "Casado(a)", "Divorciado(a)", "Viúvo(a)", "Separado(a) judicialmente", "União estável"];

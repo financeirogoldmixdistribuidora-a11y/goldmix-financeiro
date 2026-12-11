@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211162336";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211162336";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211162336";
-import { botaoCmt } from "./comentarios.js?v=20261211162336";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211163212";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211163212";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211163212";
+import { botaoCmt } from "./comentarios.js?v=20261211163212";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -462,8 +462,19 @@ export async function telaPagamentos(main) {
     linhas.push(...Object.values(fat));
     linhas.sort((a, b) => a.e.localeCompare(b.e) || a.v.localeCompare(b.v) || b.x - a.x);
     const tot = linhas.reduce((a, l) => a + l.x, 0);
+    // saldo das contas marcadas na tela e quanto fica depois dos pagamentos (cartões saem do total do grupo)
+    const LI = loteItens().filter(inE), cT = sumBy(C), contas = [...BCO, "Limite"].filter((b) => CONTA[b]);
+    const rs = E.map(([k, n]) => { const sd = salTot(k) + (CONTA.Limite ? lim(k) : 0), p = sumBy(LI, k); return { n: short(k), sd, p, f: sd - p }; });
+    const TS = rs.reduce((a, r) => a + r.sd, 0), TP = rs.reduce((a, r) => a + r.p, 0) + cT, TF = TS - TP;
+    const vf = (v) => `<td class="${v < 0 ? "neg" : ""}"><b>${fmt(v)}</b></td>`;
+    const saldos = `<table class="reltab rres nosort"><thead><tr><th class="l">Empresa</th><th>Saldo nas contas</th><th>A pagar</th><th>Fica após pagar</th></tr></thead><tbody>${
+      rs.map((r) => `<tr><td class="l">${esc(r.n)}</td><td>${fmt(r.sd)}</td><td>${fmt(r.p)}</td>${vf(r.f)}</tr>`).join("")}${
+      cT ? `<tr><td class="l">Cartões do mês</td><td></td><td>${fmt(cT)}</td>${vf(-cT)}</tr>` : ""}</tbody>
+      <tfoot><tr><td class="l">Total</td><td>${fmt(TS)}</td><td>${fmt(TP)}</td>${vf(TF)}</tr></tfoot></table>
+      <div class="rnota">Saldo considerado: ${contas.length ? esc(contas.join(" + ")) : "nenhuma conta marcada"}</div>`;
     return `<div class="rel rpagrel">
       <div class="relcab"><div class="reltit">Pagamentos · ${dmy(lote.ini)} a ${dmy(lote.fim)}</div><img src="img/logo-azul.png" alt="Goldmix" class="rellogo"></div>
+      ${saldos}<h3 class="rsec">O que vai ser pago</h3>
       <table class="reltab rpag nosort"><thead><tr><th class="l">Empresa</th><th>Vencimento</th><th class="l">Fornecedor</th><th class="l">Descrição</th><th>Valor</th></tr></thead><tbody>${
         linhas.map((l) => `<tr><td class="l">${esc(l.e)}</td><td>${dmy(l.v)}</td><td class="l">${esc(l.f)}</td><td class="l">${esc(l.r)}</td><td>${fmt(l.x)}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td class="l" colspan="4">Total · ${linhas.length} pagamentos</td><td>${brl(tot)}</td></tr></tfoot></table></div>`;
