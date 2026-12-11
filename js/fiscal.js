@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211163212";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211163212";
-import { EMP } from "./config.js?v=20261211163212";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211164531";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211164531";
+import { EMP } from "./config.js?v=20261211164531";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };

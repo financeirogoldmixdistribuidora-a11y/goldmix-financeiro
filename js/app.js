@@ -1,24 +1,25 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211163212";
-import { $, esc, ymd } from "./util.js?v=20261211163212";
-import { telaPagamentos } from "./pagamentos.js?v=20261211163212";
-import { telaAdmin } from "./admin.js?v=20261211163212";
-import { telaFluxo } from "./fluxo.js?v=20261211163212";
-import { telaContas } from "./contas.js?v=20261211163212";
-import { telaSugestoes } from "./sugestoes.js?v=20261211163212";
-import { telaEndiv } from "./endiv.js?v=20261211163212";
-import { telaFechamento } from "./fechamento.js?v=20261211163212";
-import { telaDre } from "./dre.js?v=20261211163212";
-import { telaAtendimento } from "./atendimento.js?v=20261211163212";
-import { telaCobranca } from "./cobranca.js?v=20261211163212";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211163212";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211163212";
-import { abrirBusca } from "./busca.js?v=20261211163212";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261211163212";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211163212";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211163212";
-import { telaCredito, veCredito } from "./credito.js?v=20261211163212";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211163212";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211164531";
+import { $, esc, ymd } from "./util.js?v=20261211164531";
+import { telaPagamentos } from "./pagamentos.js?v=20261211164531";
+import { telaAdmin } from "./admin.js?v=20261211164531";
+import { telaFluxo } from "./fluxo.js?v=20261211164531";
+import { telaContas } from "./contas.js?v=20261211164531";
+import { telaSugestoes } from "./sugestoes.js?v=20261211164531";
+import { telaEndiv } from "./endiv.js?v=20261211164531";
+import { telaFechamento } from "./fechamento.js?v=20261211164531";
+import { telaDre } from "./dre.js?v=20261211164531";
+import { telaAtendimento } from "./atendimento.js?v=20261211164531";
+import { telaCobranca } from "./cobranca.js?v=20261211164531";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211164531";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211164531";
+import { abrirBusca } from "./busca.js?v=20261211164531";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261211164531";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211164531";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211164531";
+import { telaCredito, veCredito } from "./credito.js?v=20261211164531";
+import { atualizarAlertas } from "./alertas.js?v=20261211164531";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211164531";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -111,13 +112,13 @@ const GRUPOS = [
   { id: "fis", nome: "Fiscal", mods: ["fiscal"] },
 ];
 function menu(links, atual, ico) {
-  const a = ([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`;
+  const a = ([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}${["comentarios", "sugestoes", "admin"].includes(k) ? "" : `<span class="navb" data-nb="${k}" hidden></span>`}</span></a>`;
   const grupos = GRUPOS.map((g) => ({ ...g, itens: links.filter(([k]) => g.mods.includes(k)) })).filter((g) => g.itens.length);
   const soltos = links.filter(([k]) => !GRUPOS.some((g) => g.mods.includes(k)));
   if (grupos.length < 2) return [...grupos.flatMap((g) => g.itens), ...soltos].map(a).join("");
   return grupos.map((g) => {
     const aberto = g.itens.some(([k]) => k === atual); // só o grupo da página atual fica aberto
-    return `<details class="grupo" data-g="${g.id}" ${aberto ? "open" : ""}><summary>${g.nome}</summary>${g.itens.map(a).join("")}</details>`;
+    return `<details class="grupo" data-g="${g.id}" ${aberto ? "open" : ""}><summary><span>${g.nome}<span class="navb" data-nbg="${g.id}" hidden></span></span></summary>${g.itens.map(a).join("")}</details>`;
   }).join("") + (soltos.length ? `<div class="soltos">${soltos.map(a).join("")}</div>` : "");
 }
 
@@ -174,6 +175,7 @@ function rota() {
   const main = casca(r);
   carregarAbertos().catch(() => {});
   contarSugestoes();
+  atualizarAlertas().catch(() => {});
   if (r === "pagamentos") telaPagamentos(main);
   else if (r === "admin") telaAdmin(main);
   else if (r === "contas") telaContas(main);
