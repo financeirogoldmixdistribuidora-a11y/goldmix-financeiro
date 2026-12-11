@@ -1,9 +1,9 @@
 // Prestação de Contas (o "caderninho" do gerente): Cofre / caixa interno, Troco e Despesas de cada loja.
 // Sangria confirmada entra sozinha no cofre; suprimento confirmado sai sozinho do troco; despesas com foto do recibo;
 // o Lucas define o segmento e marca lançado no Volpe; depósito no banco pedido pelo financeiro. SQL 21.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211164740";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211164740";
-import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261211164740";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211165510";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261211165510";
+import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261211165510";
 
 const CONTA = { cofre: "Cofre (caixa interno)", troco: "Troco", despesas: "Despesas" };
 const NAT = { sangria: "Sangria", suprimento: "Suprimento", transferencia: "Transferência", despesa: "Despesa", deposito: "Depósito no banco", ajuste: "Ajuste" };

@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211164740";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211164740";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211164740";
-import { botaoCmt } from "./comentarios.js?v=20261211164740";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211165510";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211165510";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211165510";
+import { botaoCmt } from "./comentarios.js?v=20261211165510";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe

@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211164740";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211164740";
-import { EMP } from "./config.js?v=20261211164740";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211165510";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211165510";
+import { EMP } from "./config.js?v=20261211165510";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -21,11 +21,15 @@ export async function telaFiscal(main) {
   const { data: locs } = await sb.from("os_locais").select("codigo,empresa,ativo");
   const opEmp = new Set((locs || []).filter((l) => l.ativo && ctx.papeis.some((p) => p.papel === "operadora" && p.local === l.codigo)).map((l) => l.empresa));
   const emps = EMP.filter(([k]) => ctx.perfil.admin || podeVer("fiscal", k) || opEmp.has(k)).map(([k]) => k);
+  // Next Express: pedidos de prescrição/serviço (tipo 5) lançados na empresa 1 — emitidos por Fortaleza, mas numa lista à parte
+  const und = (r) => (r.empresa === "FOR" && +r.tipo === 5 ? "NEX" : r.empresa);
+  const undNome = (k) => (k === "NEX" ? "NEXT EXPRESS" : short(k));
+  const unds = () => emps.flatMap((k) => (k === "FOR" ? ["FOR", "NEX"] : [k]));
   const fin = ctx.perfil.admin || (podeVer("fiscal") && !ehOperadora()); // financeiro: totais, listas e Faturamento %; operadora: só a fila
   const podeMarcar = (e) => !VER_COMO && (ctx.perfil.admin || podeEditar("fiscal", e) || opEmp.has(e));
   // unidade aberta: a última escolhida; senão a loja da própria operadora; nunca tudo misturado para quem não é do financeiro
   const minhaEmp = (() => { const ls = (locs || []).filter((l) => l.ativo && ctx.papeis.some((p) => p.papel === "operadora" && p.local === l.codigo)); const prop = ls.find((l) => l.codigo === l.empresa) || ls[0]; return prop ? prop.empresa : null; })();
-  let fEmp = (() => { let v = null; try { v = localStorage.getItem("fiscal_emp"); } catch {} if (v === "" && fin) return ""; if (emps.includes(v)) return v; return emps.includes(minhaEmp) ? minhaEmp : emps[0] || ""; })();
+  let fEmp = (() => { let v = null; try { v = localStorage.getItem("fiscal_emp"); } catch {} if (v === "" && fin) return ""; if (unds().includes(v)) return v; return emps.includes(minhaEmp) ? minhaEmp : emps[0] || ""; })();
   let fAba = "nf", fBusca = "", fMarca = "", fEsp = "", fTipoL = "cupom", fInativos = false, fBuscaL = "";
   let P = [], L = [], NOMES = {}, atualizado = null, PC = null, fPerc = "40";
   const ini = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -34,7 +38,7 @@ export async function telaFiscal(main) {
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
   <div class="top"><div><h1>Fiscal · emissão de NF e cupom</h1><div class="mute">Pedidos de ${esc(mesNome)} já liberados para emitir. Emita no Volpe/Vixen e marque aqui — quando o Volpe registrar, o pedido sai da fila sozinho.</div></div>
-    <div class="filters">${emps.length > 1 ? `<div class="chips fEmpC" id="fEmpC" role="group" aria-label="Unidade"></div>` : ""}</div></div>
+    <div class="filters">${unds().length > 1 ? `<div class="chips fEmpC" id="fEmpC" role="group" aria-label="Unidade"></div>` : ""}</div></div>
   <div class="kpis kpi6" id="fKpis"></div>
   <div class="mute" id="fSync" style="margin-top:10px"></div>
 </div></header>
@@ -47,7 +51,7 @@ export async function telaFiscal(main) {
   async function carregar() {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,sincronizado_em")
+      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,tipo,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,sincronizado_em")
         .gte("dt_pedido", ini).order("nr").range(i, i + 999);
       if (error) throw error; out.push(...data); if (data.length < 1000) break;
     }
@@ -65,7 +69,7 @@ export async function telaFiscal(main) {
   }
   async function carregarNomes() { const { data } = await sb.rpc("nomes_usuarios"); for (const u of data || []) NOMES[u.id] = u.nome; }
 
-  const daEmp = () => P.filter((r) => !fEmp || r.empresa === fEmp);
+  const daEmp = () => P.filter((r) => !fEmp || und(r) === fEmp);
   const feito = (r) => r.destino === "NF_EMITIDA" || r.destino === "CUPOM_EMITIDO" || r.marca === "feito";
   const naFila = (d) => (r) => r.destino === d && r.marca !== "feito";
   const ABAS = [
@@ -94,8 +98,8 @@ export async function telaFiscal(main) {
   function desenhar() {
     if (!main.isConnected || !$("fKpis")) return; // a pessoa já saiu da página
     if ($("fEmpC")) { // uma unidade por vez, com quantos pedidos faltam emitir em cada uma
-      const falta = (k) => P.filter((r) => (!k || r.empresa === k) && (r.destino === "EMITIR_NF" || r.destino === "EMITIR_CUPOM") && r.marca !== "feito").length;
-      $("fEmpC").innerHTML = [...emps.map((k) => [k, short(k)]), ...(fin ? [["", "Todas"]] : [])].map(([k, n]) => `<button type="button" data-emp="${k}" aria-pressed="${k === fEmp}">${esc(n)}<span class="cnt">${falta(k)}</span></button>`).join("");
+      const falta = (k) => P.filter((r) => (!k || und(r) === k) && (r.destino === "EMITIR_NF" || r.destino === "EMITIR_CUPOM") && r.marca !== "feito").length;
+      $("fEmpC").innerHTML = [...unds().map((k) => [k, undNome(k)]), ...(fin ? [["", "Todas"]] : [])].map(([k, n]) => `<button type="button" data-emp="${k}" aria-pressed="${k === fEmp}">${esc(n)}<span class="cnt">${falta(k)}</span></button>`).join("");
     }
     kpis();
     const B = daEmp();
@@ -112,27 +116,27 @@ export async function telaFiscal(main) {
       ${fAba === "aguard" ? `<select id="fEsp" aria-label="Motivo"><option value="">Todos os motivos</option>${Object.entries(ESPERA).map(([k, n]) => `<option value="${k}" ${fEsp === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       <button type="button" id="fExp" data-exp>Exportar Excel</button></div>`;
     let tab;
-    const emp = !fEmp && emps.length > 1;
+    const emp = !fEmp && unds().length > 1;
     const cli = (r) => `<b>${esc(r.cliente_nome || r.razao || "")}</b> <span class="mute">${r.cliente ?? ""}</span>${r.obs_lista ? `<div class="fobs">⚠ ${esc(r.obs_lista)}</div>` : ""}`;
     const pq = (r) => (r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "");
     const ped = (r) => `<button type="button" class="link fcopia" data-nr="${r.nr}" title="Copiar o nº do pedido">${r.nr}</button>`;
     if (fAba === "nf" || fAba === "cupom") {
       tab = `<thead><tr><th class="l">Pedido</th><th class="l">Data</th>${emp ? '<th class="l">Unid.</th>' : ""}<th class="l">Cliente</th><th>Valor</th><th class="l">Pagamento</th><th class="l">Marcação</th><th class="l">Observação</th></tr></thead><tbody>` +
         R.map((r) => { const ok = podeMarcar(r.empresa);
-          return `<tr data-pk="${r.pk}" class="${r.marca ? "fm-" + r.marca : ""}"><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(short(r.empresa))}</td>` : ""}
+          return `<tr data-pk="${r.pk}" class="${r.marca ? "fm-" + r.marca : ""}"><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(undNome(und(r)))}</td>` : ""}
             <td class="wrapcell">${cli(r)} ${pq(r)}</td><td>${fmt(r.valor)}</td><td class="l mute">${esc(r.formas || "")}</td>
             <td class="l"><select class="fmarca" aria-label="Marcação do pedido ${r.nr}" ${ok ? "" : "disabled"}><option value="">— a emitir</option>${Object.entries(MARCAS).map(([k, n]) => `<option value="${k}" ${r.marca === k ? "selected" : ""}>${k === "feito" ? "✓ " : ""}${n}</option>`).join("")}</select></td>
             <td class="l"><input class="fobsin" aria-label="Observação do pedido ${r.nr}" value="${esc(r.marca_obs || "")}" placeholder="${ok ? "Observação…" : ""}" ${ok ? "" : "disabled"}>${r.marca_por ? `<div class="mute fquem">${esc(NOMES[r.marca_por] || "")} · ${when(r.marca_em)}</div>` : ""}</td></tr>`; }).join("") +
         `</tbody><tfoot><tr><td class="l" colspan="${emp ? 4 : 3}">${R.length} pedidos</td><td>${fin ? fmt(R.reduce((a, r) => a + (+r.valor || 0), 0)) : ""}</td><td colspan="3"></td></tr></tfoot>`;
     } else if (fAba === "aguard") {
       tab = `<thead><tr><th class="l">Pedido</th><th class="l">Data</th>${emp ? '<th class="l">Unid.</th>' : ""}<th class="l">Cliente</th><th>Valor</th><th class="l">Aguardando</th><th class="l">Pagamento</th></tr></thead><tbody>` +
-        R.map((r) => `<tr><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(short(r.empresa))}</td>` : ""}<td class="wrapcell">${cli(r)}</td><td>${fmt(r.valor)}</td>
+        R.map((r) => `<tr><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(undNome(und(r)))}</td>` : ""}<td class="wrapcell">${cli(r)}</td><td>${fmt(r.valor)}</td>
           <td class="l">${ESPERA[r.destino]}${r.destino === "AGUARDAR_LAB" && r.etapa ? ` <span class="mute">· ${esc(r.etapa)}</span>` : ""}</td><td class="l mute">${esc(r.formas || "")}</td></tr>`).join("") +
         `</tbody><tfoot><tr><td class="l" colspan="${emp ? 4 : 3}">${R.length} pedidos</td><td>${fin ? fmt(R.reduce((a, r) => a + (+r.valor || 0), 0)) : ""}</td><td colspan="2"></td></tr></tfoot>`;
     } else {
       tab = `<thead><tr><th class="l">Pedido</th><th class="l">Data</th>${emp ? '<th class="l">Unid.</th>' : ""}<th class="l">Cliente</th><th>Valor</th><th class="l">Documento</th><th class="l">Marcado por</th></tr></thead><tbody>` +
         R.map((r) => { const doc = r.destino === "NF_EMITIDA" ? `NF ${r.nr_fiscal}` : r.destino === "CUPOM_EMITIDO" ? "Cupom" : `<span class="tag hot" title="Marcado como feito, mas o Volpe ainda não mostra a NF/cupom">confirmar no Volpe</span>`;
-          return `<tr data-pk="${r.pk}"><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(short(r.empresa))}</td>` : ""}<td class="wrapcell">${cli(r)}</td><td>${fmt(r.valor)}</td><td class="l">${doc}</td>
+          return `<tr data-pk="${r.pk}"><td class="l">${ped(r)}</td><td class="l">${dmy(r.dt_pedido)}</td>${emp ? `<td class="l">${esc(undNome(und(r)))}</td>` : ""}<td class="wrapcell">${cli(r)}</td><td>${fmt(r.valor)}</td><td class="l">${doc}</td>
             <td class="l">${r.marca_por ? `${esc(NOMES[r.marca_por] || "")} <span class="mute">${when(r.marca_em)}</span>` : '<span class="mute">automático</span>'}${r.marca === "feito" && podeMarcar(r.empresa) ? ` <button type="button" class="link fdesf">desfazer</button>` : ""}</td></tr>`; }).join("") +
         `</tbody><tfoot><tr><td class="l" colspan="${emp ? 4 : 3}">${R.length} pedidos</td><td>${fin ? fmt(R.reduce((a, r) => a + (+r.valor || 0), 0)) : ""}</td><td colspan="2"></td></tr></tfoot>`;
     }
@@ -167,7 +171,7 @@ export async function telaFiscal(main) {
     const nome = fAba === "listas" ? "Listas de clientes" : ABAS.find((a) => a[0] === fAba)[1];
     const linhas = fAba === "listas"
       ? R.map((c) => ({ Nome: c.nome, "Cód": c.cod_cliente, Lista: TIPOL[c.tipo], Motivo: c.motivo || "", "Observação": c.observacao || "", Ativo: c.ativo ? "sim" : "não" }))
-      : R.map((r) => ({ Pedido: r.nr, Data: dmy(r.dt_pedido), Unidade: short(r.empresa), Cliente: r.cliente_nome, "Cód": r.cliente, Valor: +r.valor, Pagamento: r.formas || "", "Marcação": MARCAS[r.marca] || (feito(r) ? "Emitida" : ESPERA[r.destino] || ""), "Observação": r.marca_obs || "", "NF": r.nr_fiscal || "" }));
+      : R.map((r) => ({ Pedido: r.nr, Data: dmy(r.dt_pedido), Unidade: undNome(und(r)), Cliente: r.cliente_nome, "Cód": r.cliente, Valor: +r.valor, Pagamento: r.formas || "", "Marcação": MARCAS[r.marca] || (feito(r) ? "Emitida" : ESPERA[r.destino] || ""), "Observação": r.marca_obs || "", "NF": r.nr_fiscal || "" }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), nome.slice(0, 30));
     XLSX.writeFile(wb, `Fiscal ${nome} ${ymd(new Date())}.xlsx`);
   }
