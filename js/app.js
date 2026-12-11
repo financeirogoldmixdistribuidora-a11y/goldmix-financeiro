@@ -1,24 +1,24 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211150628";
-import { $, esc, ymd } from "./util.js?v=20261211150628";
-import { telaPagamentos } from "./pagamentos.js?v=20261211150628";
-import { telaAdmin } from "./admin.js?v=20261211150628";
-import { telaFluxo } from "./fluxo.js?v=20261211150628";
-import { telaContas } from "./contas.js?v=20261211150628";
-import { telaSugestoes } from "./sugestoes.js?v=20261211150628";
-import { telaEndiv } from "./endiv.js?v=20261211150628";
-import { telaFechamento } from "./fechamento.js?v=20261211150628";
-import { telaDre } from "./dre.js?v=20261211150628";
-import { telaAtendimento } from "./atendimento.js?v=20261211150628";
-import { telaCobranca } from "./cobranca.js?v=20261211150628";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211150628";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211150628";
-import { abrirBusca } from "./busca.js?v=20261211150628";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261211150628";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211150628";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211150628";
-import { telaCredito, veCredito } from "./credito.js?v=20261211150628";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211150628";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211153313";
+import { $, esc, ymd } from "./util.js?v=20261211153313";
+import { telaPagamentos } from "./pagamentos.js?v=20261211153313";
+import { telaAdmin } from "./admin.js?v=20261211153313";
+import { telaFluxo } from "./fluxo.js?v=20261211153313";
+import { telaContas } from "./contas.js?v=20261211153313";
+import { telaSugestoes } from "./sugestoes.js?v=20261211153313";
+import { telaEndiv } from "./endiv.js?v=20261211153313";
+import { telaFechamento } from "./fechamento.js?v=20261211153313";
+import { telaDre } from "./dre.js?v=20261211153313";
+import { telaAtendimento } from "./atendimento.js?v=20261211153313";
+import { telaCobranca } from "./cobranca.js?v=20261211153313";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211153313";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211153313";
+import { abrirBusca } from "./busca.js?v=20261211153313";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261211153313";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211153313";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211153313";
+import { telaCredito, veCredito } from "./credito.js?v=20261211153313";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211153313";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -114,9 +114,8 @@ function menu(links, atual, ico) {
   const grupos = GRUPOS.map((g) => ({ ...g, itens: links.filter(([k]) => g.mods.includes(k)) })).filter((g) => g.itens.length);
   const soltos = links.filter(([k]) => !GRUPOS.some((g) => g.mods.includes(k)));
   if (grupos.length < 2) return [...grupos.flatMap((g) => g.itens), ...soltos].map(a).join("");
-  let fechados = {}; try { fechados = JSON.parse(localStorage.getItem("menu_fechado") || "{}"); } catch {}
   return grupos.map((g) => {
-    const aberto = g.itens.some(([k]) => k === atual) || !fechados[g.id];
+    const aberto = g.itens.some(([k]) => k === atual); // só o grupo da página atual fica aberto
     return `<details class="grupo" data-g="${g.id}" ${aberto ? "open" : ""}><summary>${g.nome}</summary>${g.itens.map(a).join("")}</details>`;
   }).join("") + (soltos.length ? `<div class="soltos">${soltos.map(a).join("")}</div>` : "");
 }
@@ -156,9 +155,9 @@ function casca(atual) {
   if ($("fBusca")) $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
   $("bSair").onclick = async () => { sessionStorage.removeItem("ver_como"); await sb.auth.signOut(); location.hash = ""; location.reload(); };
   if ($("bSenha")) $("bSenha").onclick = () => trocarSenha(false);
+  // abrir um grupo fecha os outros (o menu não cresce além da tela)
   for (const d of document.querySelectorAll("nav details.grupo")) d.addEventListener("toggle", () => {
-    let f = {}; try { f = JSON.parse(localStorage.getItem("menu_fechado") || "{}"); } catch {}
-    f[d.dataset.g] = !d.open; try { localStorage.setItem("menu_fechado", JSON.stringify(f)); } catch {}
+    if (d.open) for (const o of document.querySelectorAll("nav details.grupo[open]")) if (o !== d) o.open = false;
   });
   $("bMenu").onclick = () => { const o = $("side").classList.toggle("open"); $("bMenu").setAttribute("aria-expanded", o); };
   return $("main");

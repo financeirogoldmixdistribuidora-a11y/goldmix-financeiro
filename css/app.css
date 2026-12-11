@@ -460,3 +460,6 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .crform small{font-size:12px}.crform .bad{border-color:var(--hot)!important;outline:2px solid #fde2da}
 .crform .osform2{align-items:start}
 .semExportar [data-exp]{display:none!important}
+/* menu lateral: rola quando não cabe na tela */
+@media(min-width:861px){.side{overflow-y:auto;overscroll-behavior:contain}.side .who{margin-top:auto}}
+.side::-webkit-scrollbar{width:8px}.side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:8px}
