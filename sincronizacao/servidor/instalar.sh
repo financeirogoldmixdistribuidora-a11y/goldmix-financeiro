@@ -27,6 +27,7 @@ curl -fsSL "$BASE/consultas/titulos_pagos.sql" -o "$DIR/consultas/titulos_pagos.
 curl -fsSL "$BASE/consultas/vendas_dre.sql" -o "$DIR/consultas/vendas_dre.sql"
 curl -fsSL "$BASE/consultas/lab_pedidos.sql" -o "$DIR/consultas/lab_pedidos.sql"
 curl -fsSL "$BASE/consultas/lab_itens.sql" -o "$DIR/consultas/lab_itens.sql"
+curl -fsSL "$BASE/consultas/fila_fiscal.sql" -o "$DIR/consultas/fila_fiscal.sql"
 
 echo ">> Ambiente Python"
 [ -d "$DIR/venv" ] || python3 -m venv "$DIR/venv"

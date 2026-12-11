@@ -419,3 +419,18 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .toast .tx{position:absolute;top:6px;right:6px;border:0;background:none;min-height:0;padding:4px 6px;font-size:14px;color:var(--mute)}
 @keyframes tIn{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
 .aviso-velho{display:inline-block;margin-left:6px;background:#ffd84d;color:#111;font-weight:700;padding:2px 8px;border-radius:6px}
+
+/* ---------- Fiscal (emissão de NF e cupom) ---------- */
+.ftab td{vertical-align:top}
+.ftab select.fmarca{min-height:36px;padding:4px 8px;font-size:14px;border-radius:99px;font-weight:600}
+.ftab input.fobsin{min-height:36px;padding:4px 8px;font-size:14px;width:220px}
+.ftab .fquem{font-size:12px;margin-top:2px}
+.ftab .fcopia{font-weight:600;font-size:16px}
+.fobs{font-size:13px;color:var(--warn);font-weight:500;margin-top:2px;white-space:normal}
+.ftab tr.fm-pendente select.fmarca{background:#fdf1d6;border-color:#e3b341;color:#7a4b00}
+.ftab tr.fm-irregular select.fmarca{background:#b3261e;border-color:#b3261e;color:#fff}
+.ftab tr.fm-sem_cadastro select.fmarca{background:#dceefb;border-color:#7fb3e0;color:#0b4a7a}
+.ftab tr.fm-fat_manual select.fmarca{background:#5b2a86;border-color:#5b2a86;color:#fff}
+.ftab tr.fm-irregular td,.ftab tr.fm-pendente td{background:#fffaf0}
+#lTab tr.inativo td{color:var(--mute)}
+.ftab input.fobsin{text-align:left}

@@ -1,22 +1,23 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211125750";
-import { $, esc, ymd } from "./util.js?v=20261211125750";
-import { telaPagamentos } from "./pagamentos.js?v=20261211125750";
-import { telaAdmin } from "./admin.js?v=20261211125750";
-import { telaFluxo } from "./fluxo.js?v=20261211125750";
-import { telaContas } from "./contas.js?v=20261211125750";
-import { telaSugestoes } from "./sugestoes.js?v=20261211125750";
-import { telaEndiv } from "./endiv.js?v=20261211125750";
-import { telaFechamento } from "./fechamento.js?v=20261211125750";
-import { telaDre } from "./dre.js?v=20261211125750";
-import { telaAtendimento } from "./atendimento.js?v=20261211125750";
-import { telaCobranca } from "./cobranca.js?v=20261211125750";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211125750";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211125750";
-import { abrirBusca } from "./busca.js?v=20261211125750";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261211125750";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211125750";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211125750";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261211131742";
+import { $, esc, ymd } from "./util.js?v=20261211131742";
+import { telaPagamentos } from "./pagamentos.js?v=20261211131742";
+import { telaAdmin } from "./admin.js?v=20261211131742";
+import { telaFluxo } from "./fluxo.js?v=20261211131742";
+import { telaContas } from "./contas.js?v=20261211131742";
+import { telaSugestoes } from "./sugestoes.js?v=20261211131742";
+import { telaEndiv } from "./endiv.js?v=20261211131742";
+import { telaFechamento } from "./fechamento.js?v=20261211131742";
+import { telaDre } from "./dre.js?v=20261211131742";
+import { telaAtendimento } from "./atendimento.js?v=20261211131742";
+import { telaCobranca } from "./cobranca.js?v=20261211131742";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261211131742";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261211131742";
+import { abrirBusca } from "./busca.js?v=20261211131742";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261211131742";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261211131742";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261211131742";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261211131742";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -98,6 +99,7 @@ const GRUPOS = [
   { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"] },
   { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca"] },
   { id: "os", nome: "Ordens de Serviço", mods: ["solicitacoes", "vouchers", "caixa", "prestacao"] },
+  { id: "fis", nome: "Fiscal", mods: ["fiscal"] },
 ];
 function menu(links, atual, ico) {
   const a = ([k, n, d]) => `<a href="#/${k}" ${k === atual ? 'aria-current="page"' : ""}>${ico(d)}<span>${n}</span></a>`;
@@ -126,6 +128,7 @@ function casca(atual) {
   if (veVouchers()) links.push(["vouchers", "Vouchers", "M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM13 7v12"]);
   if (veCaixa()) links.push(["caixa", "Caixa", "M5 3h14v18H5zM8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v4"]);
   if (vePrestacao()) links.push(["prestacao", "Prestação de Contas", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h4"]);
+  if (veFiscal()) links.push(["fiscal", "Emissão de NF e cupom", "M6 2h9l5 5v15H6zM14 2v6h6M9 12h6M9 16h6M9 20h3"]);
   if (podeVer("sugestoes") || ctx.perfil.admin) links.push(["sugestoes", 'Sugestões <span class="navb" id="navSug" style="display:none"></span>', "M12 3a7 7 0 0 0-4 12.7V18h8v-2.3A7 7 0 0 0 12 3zM9 21h6"]);
   if (ctx.perfil.admin) links.push(["admin", "Administração", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"]);
   const ico = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -156,8 +159,8 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "caixa", "prestacao", "sugestoes", "admin"].find((k) => ok[k]) || "";
+  const ok = { pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), fiscal: veFiscal(), admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "caixa", "prestacao", "fiscal", "sugestoes", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
@@ -176,6 +179,7 @@ function rota() {
   else if (r === "vouchers") telaVouchers(main);
   else if (r === "caixa") telaCaixa(main);
   else if (r === "prestacao") telaPrestacao(main);
+  else if (r === "fiscal") telaFiscal(main);
   else telaFluxo(main);
 }
 

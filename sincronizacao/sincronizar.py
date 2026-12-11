@@ -5,6 +5,7 @@ Uso:
   python sincronizar.py --continuo   -> fica rodando: a cada 30 s (seg a sáb, 7h-19h) verifica títulos, caixas
                                         vendas de hoje/ontem e baixas dos últimos 3 dias, e só grava o que mudou; a cada 30 min recarrega
                                         o histórico de vendas e a lista completa de títulos pagos.
+                                        A fila fiscal (pedidos do mês para NF/cupom) é verificada a cada minuto.
 Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 from dotenv import dotenv_values
@@ -154,8 +155,46 @@ def rodar_lab(completa, st, mudou):
     except Exception as ex:  # não derruba o resto da sincronização
         log('pedidos_lab', 0, False, str(ex)); registrar_local(f'ERRO pedidos_lab {ex}')
 
+# ---------- fila fiscal (página Fiscal): pedidos do mês atual a cada minuto ----------
+def coleta_fiscal():
+    out, vistos = [], set()
+    for r in volpe(ler_sql('fila_fiscal.sql')):
+        e = EMP.get(str(r['emp']).strip())
+        if not e or r['pk'] in vistos: continue  # um pedido pode vir repetido pela visão de etapas
+        vistos.add(r['pk'])
+        out.append({'pk': int(r['pk']), 'nr': int(r['nr']), 'dt_pedido': r['dt_pedido'], 'tipo': r['tipo'], 'empresa': e,
+                    'cliente': r['cli'], 'cliente_nome': cl(r['cliente']), 'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'ie': cl(r['ie']),
+                    'valor': round(float(r['valor'] or 0), 2), 'recebido': bool(r['recebido']), 'dh_recebido': cl(r['dh_recebido']),
+                    'formas': cl(r['formas']), 'dinheiro': bool(r['dinheiro']), 'lab_ok': bool(r['lab_ok']), 'etapa': cl(r['etapa']),
+                    'nr_fiscal': int(r['nr_fiscal']) if r['nr_fiscal'] else None, 'cupom': bool(r['cupom']), 'dh_faturamento': cl(r['dh_faturamento'])})
+    return out
+
+def rodar_fiscal(completa, st, mudou):
+    """Grava só os pedidos que mudaram; na carga completa (ou na virada do mês) apaga os que saíram do mês."""
+    if not completa and time.time() - st.get('fiscal_ts', 0) < 60: return
+    st['fiscal_ts'] = time.time()
+    try:
+        rows = coleta_fiscal(); hs = st.setdefault('fiscal_h', {}); ts = agora()
+        mes = datetime.date.today().strftime('%Y-%m')
+        limpar = completa or st.get('fiscal_mes') != mes
+        mud = []
+        for r in rows:
+            h = hsh(r)[:12]
+            if limpar or hs.get(str(r['pk'])) != h: mud.append(dict(r, sincronizado_em=ts)); hs[str(r['pk'])] = h
+        for i in range(0, len(mud), 500): api('POST', 'fiscal_fila?on_conflict=pk', mud[i:i+500], 'resolution=merge-duplicates')
+        if limpar:
+            api('DELETE', 'fiscal_fila?sincronizado_em=lt.' + urllib.parse.quote(ts))
+            vivos = {str(r['pk']) for r in rows}
+            for k in [k for k in hs if k not in vivos]: del hs[k]
+            st['fiscal_mes'] = mes
+            log('fiscal_fila', len(rows), True)
+        if mud: mudou.append(f'fiscal_fila: {len(mud)} alterados')
+    except Exception as ex:  # não derruba o resto da sincronização
+        log('fiscal_fila', 0, False, str(ex)); registrar_local(f'ERRO fiscal_fila {ex}')
+
 def rodar(completa, st):
     mudou = []
+    rodar_fiscal(completa, st, mudou)
     t = coleta_titulos(); h = hsh(t)
     if completa or st.get('titulos') != h:
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
