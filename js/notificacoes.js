@@ -1,11 +1,11 @@
 // Notificações em tempo real (como no Goldflow): aviso no canto da tela + som quando chega algo para a pessoa.
 // Funciona enquanto o sistema estiver aberto em alguma aba (pode estar minimizada). Usa o "tempo real" do Supabase (SQL 22):
 // cada pessoa só recebe o que já pode ver. Não avisa do que a própria pessoa acabou de fazer.
-import { sb, ctx, podeEditar } from "./app.js?v=20261211131742";
-import { esc, fmt } from "./util.js?v=20261211131742";
-import { minhaVez, TIPO } from "./os.js?v=20261211131742";
+import { sb, ctx, podeEditar } from "./app.js?v=20261211140852";
+import { esc, fmt } from "./util.js?v=20261211140852";
+import { minhaVez, TIPO } from "./os.js?v=20261211140852";
 
-const temOS = () => ctx.perfil && (ctx.perfil.admin || ctx.papeis.length > 0 || ["solicitacoes", "vouchers", "caixa", "prestacao", "os_aprovar"].some((m) => ctx.perms.some((p) => p.modulo === m)));
+const temOS = () => ctx.perfil && (ctx.perfil.admin || ctx.papeis.length > 0 || ["solicitacoes", "vouchers", "caixa", "prestacao", "os_aprovar", "credito"].some((m) => ctx.perms.some((p) => p.modulo === m)));
 const somLigado = () => { try { return localStorage.getItem("notif_som") !== "0"; } catch { return true; } };
 const permissao = () => ("Notification" in window ? Notification.permission : "indisponivel");
 
@@ -76,6 +76,7 @@ export async function iniciarNotificacoes() {
   sb.channel("avisos-" + ctx.user.id)
     .on("postgres_changes", { event: "*", schema: "public", table: "os" }, (p) => { try { mudouOS(p); } catch {} })
     .on("postgres_changes", { event: "*", schema: "public", table: "caixa_mov" }, (p) => { try { mudouCaixa(p); } catch {} })
+    .on("postgres_changes", { event: "*", schema: "public", table: "cred_solicitacoes" }, (p) => { try { mudouCredito(p); } catch {} })
     .subscribe();
 }
 
@@ -115,4 +116,18 @@ async function mudouCaixa(p) {
   }
   if (p.eventType === "UPDATE" && m.operadora === ctx.user.id && m.tipo === "sangria" && m.status === "recusada")
     return avisar("Sangria recusada", `R$ ${fmt(+m.valor)}${m.motivo ? " · " + m.motivo : ""}`, "#/caixa");
+}
+
+// análise de crédito: nova solicitação para o financeiro; "cliente liberado" para quem pediu
+const CRED = new Map();
+async function mudouCredito(p) {
+  const s = p.new; if (!s?.id) return;
+  document.dispatchEvent(new CustomEvent("os-mudou"));
+  const antes = CRED.get(s.id); CRED.set(s.id, s.status);
+  if (meu()) return;
+  const fin = ctx.perfil.admin || ctx.perms.some((x) => x.modulo === "credito" && x.pode_editar);
+  if (p.eventType === "INSERT" && fin && s.criado_por !== ctx.user.id)
+    return avisar("Nova análise de crédito", `${await nomeDe(s.criado_por)} pediu ${s.fantasia} · limite R$ ${fmt(+s.limite)}`, `#/credito?id=${s.id}`);
+  if (p.eventType === "UPDATE" && s.criado_por === ctx.user.id && s.status === "concluida" && antes !== "concluida")
+    return avisar("Cliente liberado para compras", `${s.fantasia} · solicitação #${s.id}`, `#/credito?id=${s.id}`);
 }

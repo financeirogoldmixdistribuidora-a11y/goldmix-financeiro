@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261211131742";
-import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js?v=20261211131742";
+import { sb, empresasVisiveis } from "./app.js?v=20261211140852";
+import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js?v=20261211140852";
 
 /* DRE gerencial — mesma estrutura da DRE do BI "2.0 Relatório Financeiro" (tabela Metricas), agora direto do Volpe.
    Regime de caixa: despesas pela DATA DE PAGAMENTO (valor pago rateado por segmento); receita = vendas (VW_CMV sem
