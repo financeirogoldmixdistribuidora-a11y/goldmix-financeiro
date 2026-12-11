@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210170227";
-import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261210170227";
+import { sb, empresasVisiveis } from "./app.js?v=20261211111128";
+import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261211111128";
 
 /* Relatório de cobrança do laboratório — pedidos por ótica, com itens e valores, pronto para gerar PDF e mandar ao cliente
    (mesmas regras da página LAB COBRANCA do BI Alfa: empresa 7, tipos de venda de prescrição/serviço/garantia, últimos 180 dias). */

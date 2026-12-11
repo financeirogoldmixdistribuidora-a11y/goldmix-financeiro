@@ -418,3 +418,4 @@ header.hero .osacts button:not(.pri){background:transparent;color:#fff;border-co
 .toast b{display:block;color:var(--navy);margin-bottom:2px}
 .toast .tx{position:absolute;top:6px;right:6px;border:0;background:none;min-height:0;padding:4px 6px;font-size:14px;color:var(--mute)}
 @keyframes tIn{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+.aviso-velho{display:inline-block;margin-left:6px;background:#ffd84d;color:#111;font-weight:700;padding:2px 8px;border-radius:6px}

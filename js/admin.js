@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261210170227";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261210170227";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261210170227";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261211111128";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261211111128";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261211111128";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');

@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261210170227";
-import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261210170227";
+import { sb, empresasVisiveis } from "./app.js?v=20261211111128";
+import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261211111128";
 
 /* Atendimento do laboratório — acompanha o andamento dos pedidos para informar às óticas
    (mesmas regras da página ATENDIMENTO do BI Alfa). Clique no pedido para abrir a ficha e copiar/baixar como imagem. */
@@ -8,6 +8,9 @@ const COR = { AMARELO: "#ffe066", AMARELA: "#ffe066", VERMELHO: "#ff3b30", VERME
 const corDe = (c) => { const k = String(c || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim(); return COR[k] || (k ? "#cfd3dc" : ""); };
 const txtSobre = (bg) => (["#ffe066", "#fff", "#cfd3dc", "#ff8a1f"].includes(bg) ? "#111" : "#fff");
 const STATUS_ORD = ["Aguardando início", "Em andamento", "Pronto", "Entregue", "Sem produção"];
+
+// a sincronização roda seg–sáb das 7h às 19h; fora disso não faz sentido avisar
+function emHorario() { const n = new Date(); return n.getDay() !== 0 && n.getHours() >= 8 && n.getHours() < 19; }
 
 export async function telaAtendimento(main) {
   const EMPV = empresasVisiveis("atendimento");
@@ -50,9 +53,13 @@ export async function telaAtendimento(main) {
       if (error) throw error; out.push(...data); if (data.length < 1000) break;
     }
     P = out.map((r) => ({ ...r, dias: ["Pronto", "Entregue", "Sem produção"].includes(r.status) || !r.entrada ? null : Math.max(0, Math.round((new Date(hoje) - new Date(r.entrada.slice(0, 10))) / 864e5)) }));
-    const { data: st } = await sb.from("sincronizacao_status").select("verificado_em").maybeSingle();
+    // horário real da última atualização dos pedidos do laboratório (não o dos títulos)
+    const { data: ul } = await sb.from("pedidos_lab").select("sincronizado_em").order("sincronizado_em", { ascending: false }).limit(1).maybeSingle();
     if (!main.isConnected) return; // a pessoa já saiu desta tela
-    $("aBase").textContent = `${P.length} pedidos de ${dmy(ini)} a ${dmy(hoje)} · atualizado ${st ? new Date(st.verificado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""} · atualiza sozinho a cada minuto`;
+    const t = ul ? new Date(ul.sincronizado_em) : null, min = t ? (Date.now() - t) / 6e4 : 1e9;
+    const quando = t ? (t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : t.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : "—";
+    $("aBase").innerHTML = `${P.length} pedidos de ${dmy(ini)} a ${dmy(hoje)} · pedidos atualizados ${esc(quando)}` +
+      (min > 20 && emHorario() ? ` <span class="aviso-velho">⚠ os pedidos não são atualizados desde ${esc(quando)} — avise a administradora</span>` : " · atualiza sozinho a cada minuto");
   }
 
   let limite = 300;
