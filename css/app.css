@@ -483,5 +483,5 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 /* manuais */
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
 .mcard{display:flex;gap:14px;align-items:flex-start}.mcard h2{font-size:18px;margin:0 0 2px}.mico{font-size:30px;line-height:1}
-.mup{cursor:pointer;font-size:14px}.mup .link{text-decoration:underline dotted}
+.mup{display:inline-block;cursor:pointer;font-size:14px;margin-top:10px;padding:6px 10px;border:1px dashed var(--line);border-radius:8px}.mup:hover{border-color:var(--navy)}
 .mview{padding:0;overflow:hidden}.mview iframe{display:block;width:100%;height:calc(100vh - 190px);min-height:520px;border:0}.mview p{padding:16px}
