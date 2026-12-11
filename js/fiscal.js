@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211145333";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211145333";
-import { EMP } from "./config.js?v=20261211145333";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261211150628";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261211150628";
+import { EMP } from "./config.js?v=20261211150628";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -45,7 +45,7 @@ export async function telaFiscal(main) {
   async function carregar() {
     const out = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,perc_fatura,sincronizado_em")
+      const { data, error } = await sb.from("fiscal_pedidos").select("pk,nr,dt_pedido,empresa,cliente,cliente_nome,razao,cnpj,ie,valor,formas,etapa,nr_fiscal,dh_recebido,destino,sem_ie,pede_nf,faturada,lista_cupom,motivo_lista,obs_lista,marca,marca_obs,marca_por,marca_em,sincronizado_em")
         .gte("dt_pedido", ini).order("nr").range(i, i + 999);
       if (error) throw error; out.push(...data); if (data.length < 1000) break;
     }
@@ -107,8 +107,7 @@ export async function telaFiscal(main) {
     let tab;
     const emp = !fEmp && emps.length > 1;
     const cli = (r) => `<b>${esc(r.cliente_nome || r.razao || "")}</b> <span class="mute">${r.cliente ?? ""}</span>${r.obs_lista ? `<div class="fobs">⚠ ${esc(r.obs_lista)}</div>` : ""}`;
-    const pct = (r) => r.perc_fatura != null && r.destino !== "EMITIR_CUPOM" ? ` <span class="tag hot" title="Cadastro comercial: fatura ${fmt(r.perc_fatura)}% do pedido">NF ${(+r.perc_fatura).toLocaleString("pt-BR")}%</span>` : "";
-    const pq = (r) => pct(r) + (r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "");
+    const pq = (r) => (r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "");
     const ped = (r) => `<button type="button" class="link fcopia" data-nr="${r.nr}" title="Copiar o nº do pedido">${r.nr}</button>`;
     if (fAba === "nf" || fAba === "cupom") {
       tab = `<thead><tr><th class="l">Pedido</th><th class="l">Data</th>${emp ? '<th class="l">Unid.</th>' : ""}<th class="l">Cliente</th><th>Valor</th><th class="l">Pagamento</th><th class="l">Marcação</th><th class="l">Observação</th></tr></thead><tbody>` +

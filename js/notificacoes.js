@@ -1,9 +1,9 @@
 // Notificações em tempo real (como no Goldflow): aviso no canto da tela + som quando chega algo para a pessoa.
 // Funciona enquanto o sistema estiver aberto em alguma aba (pode estar minimizada). Usa o "tempo real" do Supabase (SQL 22):
 // cada pessoa só recebe o que já pode ver. Não avisa do que a própria pessoa acabou de fazer.
-import { sb, ctx, podeEditar } from "./app.js?v=20261211145333";
-import { esc, fmt } from "./util.js?v=20261211145333";
-import { minhaVez, TIPO } from "./os.js?v=20261211145333";
+import { sb, ctx, podeEditar } from "./app.js?v=20261211150628";
+import { esc, fmt } from "./util.js?v=20261211150628";
+import { minhaVez, TIPO } from "./os.js?v=20261211150628";
 
 const temOS = () => ctx.perfil && (ctx.perfil.admin || ctx.papeis.length > 0 || ["solicitacoes", "vouchers", "caixa", "prestacao", "os_aprovar", "credito"].some((m) => ctx.perms.some((p) => p.modulo === m)));
 const somLigado = () => { try { return localStorage.getItem("notif_som") !== "0"; } catch { return true; } };

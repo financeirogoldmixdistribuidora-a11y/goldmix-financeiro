@@ -1,6 +1,6 @@
-import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261211145333";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261211145333";
-import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261211145333";
+import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261211150628";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261211150628";
+import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261211150628";
 
 /* Fluxo de caixa — mesma lógica da página PROJECAO do BI Alfa:
    saldo de hoje + vendas previstas − pagamentos = saldo projetado (por semana ou por mês).
