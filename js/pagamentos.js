@@ -1,7 +1,7 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211161142";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211161142";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211161142";
-import { botaoCmt } from "./comentarios.js?v=20261211161142";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261211162336";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261211162336";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261211162336";
+import { botaoCmt } from "./comentarios.js?v=20261211162336";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
@@ -51,7 +51,7 @@ export async function telaPagamentos(main) {
       <label class="mute">Lote de pagamento<br><select id="fLote" class="loteSel">${LOTES.out.map((l) => `<option value="${l.key}" ${l.atual ? "selected" : ""}>${l.txt}${l.atual ? " (atual)" : ""}</option>`).join("")}</select></label>
       <label class="mute">Empresa<br><select id="fEmp"><option value="ALL">Todas</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
       <label class="mute"><br><button id="bAtual" title="Buscar de novo os dados">Atualizar</button></label>
-      <label class="mute"><br><button id="bRel" class="pri" title="Relatório limpo do lote, para o diretor ver e aprovar">Relatório para aprovação (PDF)</button></label>
+      <label class="mute"><br><button id="bRel" class="pri" title="Relatório limpo do lote, para o diretor ver e aprovar">Lista para aprovação (PDF)</button></label>
     </div></div>
   <div class="kpis">
     <div class="card kpi"><div class="mute">Funcionários</div><div class="num" id="kFun">–</div></div>
@@ -456,54 +456,17 @@ export async function telaPagamentos(main) {
   // Mesmos números da tela: títulos marcados do lote, cartões do mês considerados e contas marcadas em Saldos bancários.
   function htmlRelatorio() {
     const E = emps(), inE = (t) => E.some(([k]) => k === t.e);
-    const L = loteItens().filter(inE), C = cartoes("m0").filter((t) => inE(t) && !FORA.has(t.id));
-    const FO = doLote().filter((t) => inE(t) && FORA.has(t.id)), CFO = cartoes("m0").filter((t) => inE(t) && FORA.has(t.id));
-    const fun = L.filter((t) => t.s === PESSOAL), dem = L.filter((t) => t.s !== PESSOAL), imp = sumBy(dem.filter((t) => IMP.includes(t.s)));
-    const tot = sumBy(L) + sumBy(C);
-    const linhaT = (t) => `<tr><td>${dmy(t.v)}${t.v < lote.ini ? ' <span class="rtag">vencido</span>' : ""}</td><td class="l">${esc(t.f)}</td><td class="l">${esc(t.r)}</td><td>${t.pc ? t.pc.txt : ""}</td><td>${fmt(t.x)}</td></tr>`;
-    const ord = (a) => porTitulo(a).sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x);
-    const cab = '<thead><tr><th>Venc.</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Parcela</th><th>Valor</th></tr></thead>';
-    // funcionários: por empresa
-    const secFun = fun.length ? `<h3 class="rsec">Funcionários · ${brl(sumBy(fun))} <span>aprovação na área de funcionários do Itaú</span></h3>
-      <table class="reltab rpag nosort">${cab}<tbody>${E.filter(([k]) => fun.some((t) => t.e === k)).map(([k, n]) => {
-        const it = fun.filter((t) => t.e === k);
-        return `<tr class="relped"><td class="l" colspan="4"><b>${esc(n)}</b></td><td><b>${fmt(sumBy(it))}</b></td></tr>` + ord(it).map(linhaT).join("");
-      }).join("")}</tbody></table>` : "";
-    // demais: por empresa e segmento
-    const secDem = dem.length ? `<h3 class="rsec">Demais pagamentos · ${brl(sumBy(dem))}${imp ? ` <span>inclui impostos ${brl(imp)}</span>` : ""}</h3>
-      <table class="reltab rpag nosort">${cab}<tbody>${E.filter(([k]) => dem.some((t) => t.e === k)).map(([k, n]) => {
-        const it = dem.filter((t) => t.e === k), segs = [...new Set(it.map((t) => t.s))].sort((a, b) => sumBy(it.filter((t) => t.s === b)) - sumBy(it.filter((t) => t.s === a)));
-        return `<tr class="relped"><td class="l" colspan="4"><b>${esc(n)}</b></td><td><b>${fmt(sumBy(it))}</b></td></tr>` +
-          segs.map((sg) => { const is = it.filter((t) => t.s === sg); return `<tr class="rseg"><td class="l" colspan="4">${esc(sg || "(sem segmento)")}</td><td>${fmt(sumBy(is))}</td></tr>` + ord(is).map(linhaT).join(""); }).join("");
-      }).join("")}</tbody></table>` : "";
-    // cartões: uma linha por fatura
-    const fat = {}; for (const t of C) { const k = t.d + "|" + t.v; (fat[k] = fat[k] || { d: t.d, v: t.v, x: 0, n: 0 }); fat[k].x += t.x; fat[k].n++; }
-    const FA = Object.values(fat).sort((a, b) => a.v.localeCompare(b.v) || a.d.localeCompare(b.d));
-    const secCart = FA.length ? `<h3 class="rsec">Cartões de crédito do mês · ${brl(sumBy(C))} <span>débito automático: precisa ter saldo na conta</span></h3>
-      <table class="reltab rpag nosort"><thead><tr><th>Venc.</th><th class="l">Cartão</th><th>Lançamentos</th><th>Valor da fatura</th></tr></thead><tbody>${FA.map((f) => `<tr><td>${dmy(f.v)}</td><td class="l">${esc(CARD[f.d])}</td><td>${f.n}</td><td>${fmt(f.x)}</td></tr>`).join("")}</tbody></table>` : "";
-    // ficou para depois
-    const foraT = porTitulo(FO);
-    const secFora = foraT.length || CFO.length ? `<h3 class="rsec">Ficou fora deste lote · ${brl(sumBy(FO) + sumBy(CFO))} <span>vence agora, mas não foi incluído</span></h3>
-      <table class="reltab rpag nosort"><thead><tr><th>Venc.</th><th class="l">Empresa</th><th class="l">Fornecedor</th><th class="l">Referência</th><th>Valor</th></tr></thead><tbody>${
-        foraT.sort((x, y) => x.v.localeCompare(y.v) || y.x - x.x).map((t) => `<tr><td>${dmy(t.v)}</td><td class="l">${esc(short(t.e))}</td><td class="l">${esc(t.f)}</td><td class="l">${esc(t.r)}</td><td>${fmt(t.x)}</td></tr>`).join("")}${
-        CFO.length ? `<tr><td></td><td class="l" colspan="3">Faturas de cartão desmarcadas</td><td>${fmt(sumBy(CFO))}</td></tr>` : ""}</tbody></table>` : "";
-    // resumo por empresa (contas marcadas na tela)
-    const contas = [...BCO, "Limite"].filter((b) => CONTA[b]);
-    const rws = E.map(([k, n]) => { const sd = salTot(k) + (CONTA.Limite ? lim(k) : 0), p = sumBy(L, k); return { n, sd, f: sumBy(fun, k), d: sumBy(dem, k), p, sf: sd - p }; });
-    const T = rws.reduce((a, r) => { for (const x of ["sd", "f", "d", "p", "sf"]) a[x] += r[x]; return a; }, { sd: 0, f: 0, d: 0, p: 0, sf: 0 });
-    const sobra = T.sf - sumBy(C), td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`;
-    const resumo = `<table class="reltab rres nosort"><thead><tr><th class="l">Empresa</th><th>Saldo nas contas</th><th>Funcionários</th><th>Demais</th><th>Total a pagar</th><th>Sobra / falta</th></tr></thead><tbody>${
-      rws.map((r) => `<tr><td class="l">${esc(r.n)}</td><td>${fmt(r.sd)}</td><td>${r.f ? fmt(r.f) : "–"}</td><td>${r.d ? fmt(r.d) : "–"}</td><td><b>${fmt(r.p)}</b></td>${td(r.sf)}</tr>`).join("")}
-      ${C.length ? `<tr><td class="l">Cartões do mês (todas)</td><td></td><td></td><td></td><td><b>${fmt(sumBy(C))}</b></td>${td(-sumBy(C))}</tr>` : ""}</tbody>
-      <tfoot><tr><td class="l">Total</td><td>${fmt(T.sd)}</td><td>${fmt(T.f)}</td><td>${fmt(T.d)}</td><td>${fmt(tot)}</td>${td(sobra)}</tr></tfoot></table>
-      <div class="rnota">Saldo considerado: ${contas.length ? esc(contas.join(" + ")) : "nenhuma conta marcada"}${sobra < 0 ? ` · <b class="neg">faltam ${brl(-sobra)} para pagar tudo</b>` : ` · sobram ${brl(sobra)} depois de pagar tudo`}</div>`;
-    const hoje = new Date();
+    const L = porTitulo(loteItens().filter(inE)), C = cartoes("m0").filter((t) => inE(t) && !FORA.has(t.id));
+    const linhas = L.map((t) => ({ e: short(t.e), v: t.v, f: t.f, r: t.r, x: t.x }));
+    const fat = {}; for (const t of C) { const k = t.d + "|" + t.v; (fat[k] = fat[k] || { e: "Cartão", v: t.v, f: CARD[t.d], r: "Fatura do cartão", x: 0 }); fat[k].x += t.x; }
+    linhas.push(...Object.values(fat));
+    linhas.sort((a, b) => a.e.localeCompare(b.e) || a.v.localeCompare(b.v) || b.x - a.x);
+    const tot = linhas.reduce((a, l) => a + l.x, 0);
     return `<div class="rel rpagrel">
-      <div class="relcab"><div class="relesq"><div class="reltit" style="border:0;padding:0;line-height:1.2">Pagamentos para aprovação<div class="rsub">${esc(lote.label)} · vencimentos de ${dmy(lote.ini)} a ${dmy(lote.fim)}${MARC.size ? " + vencidos escolhidos" : ""}</div></div></div><img src="img/logo-azul.png" alt="Goldmix" class="rellogo"></div>
-      <div class="rkpis"><div><span>Total a pagar</span><b>${brl(tot)}</b></div><div><span>Funcionários</span><b>${brl(sumBy(fun))}</b></div><div><span>Demais pagamentos</span><b>${brl(sumBy(dem))}</b></div><div><span>Cartões do mês</span><b>${brl(sumBy(C))}</b></div><div><span>${sobra >= 0 ? "Sobra após pagar" : "Falta para pagar"}</span><b class="${sobra < 0 ? "neg" : ""}">${brl(Math.abs(sobra))}</b></div></div>
-      ${resumo}${secFun}${secDem}${secCart}${secFora}
-      <div class="rass"><div><b>Aprovação</b><br>☐ Aprovado tudo &nbsp;&nbsp; ☐ Aprovado em parte &nbsp;&nbsp; ☐ Não aprovado<br><br>Observações: ______________________________________________</div><div>________________________________<br>Diretor · data ___/___/______</div></div>
-      <div class="mute" style="font-size:10px;margin-top:8px">Gerado em ${hoje.toLocaleDateString("pt-BR")} às ${hoje.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} por ${esc(ctx.perfil?.nome || "")} · Goldmix Financeiro · títulos em aberto no Volpe${fEmp !== "ALL" ? " · somente " + esc(empName(fEmp)) : ""}</div></div>`;
+      <div class="relcab"><div class="reltit">Pagamentos · ${dmy(lote.ini)} a ${dmy(lote.fim)}</div><img src="img/logo-azul.png" alt="Goldmix" class="rellogo"></div>
+      <table class="reltab rpag nosort"><thead><tr><th class="l">Empresa</th><th>Vencimento</th><th class="l">Fornecedor</th><th class="l">Descrição</th><th>Valor</th></tr></thead><tbody>${
+        linhas.map((l) => `<tr><td class="l">${esc(l.e)}</td><td>${dmy(l.v)}</td><td class="l">${esc(l.f)}</td><td class="l">${esc(l.r)}</td><td>${fmt(l.x)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td class="l" colspan="4">Total · ${linhas.length} pagamentos</td><td>${brl(tot)}</td></tr></tfoot></table></div>`;
   }
   $("bRel").onclick = () => {
     const box = document.createElement("div"); box.id = "printArea"; box.innerHTML = htmlRelatorio(); document.body.appendChild(box);
