@@ -1,7 +1,7 @@
-import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214164108";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214164108";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214164108";
-import { botaoCmt } from "./comentarios.js?v=20261214164108";
+import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214164704";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214164704";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214164704";
+import { botaoCmt } from "./comentarios.js?v=20261214164704";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter", "BNB"]; // digitados; Caixa interno vem do Volpe
@@ -70,15 +70,15 @@ export async function telaPagamentos(main) {
   <div class="bar" id="saldoBar"></div>
 </div></section>
 
-<section class="band" style="padding-top:0" id="bolSec" hidden><div class="wrap card">
-  <div class="ahead"><h2>Boletos do e-mail</h2><span class="mute" id="bolInfo"></span></div>
-  <div id="bolLista"></div>
-</div></section>
-
 <section class="band" style="padding-top:0"><div class="wrap card">
   <h2>Dá para pagar o lote?</h2>
   <div class="mute">Para cada empresa: o que tem em conta menos o que vence no lote. Os cartões do mês entram numa linha geral (a compra pode ser de uma empresa e o cartão de outra) e saem do total do grupo. Clique numa empresa ou nos cartões para escolher o que pagar.</div>
   <div class="scroll" style="margin-top:10px"><table id="tCov" class="nosort"></table></div>
+</div></section>
+
+<section class="band" style="padding-top:0" id="bolSec" hidden><div class="wrap card">
+  <div class="ahead"><h2>Boletos do e-mail</h2><span class="mute" id="bolInfo"></span></div>
+  <div id="bolLista"></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap card">
