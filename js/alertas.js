@@ -1,9 +1,9 @@
 // Bolinhas de pendência no menu: quantas coisas esperam pela pessoa em cada página (e a soma no título do grupo).
 // Cada contagem usa as mesmas regras da página e só o que a pessoa pode ver (as regras de leitura do banco).
 // Atualiza ao abrir o sistema, ao trocar de página e a cada minuto.
-import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261214164704";
-import { ymd } from "./util.js?v=20261214164704";
-import { minhaVez } from "./os.js?v=20261214164704";
+import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261214172940";
+import { ymd } from "./util.js?v=20261214172940";
+import { minhaVez } from "./os.js?v=20261214172940";
 
 const tem = (k) => !!document.querySelector(`[data-nb="${k}"]`);
 const papel = (p, local) => ctx.papeis.some((r) => r.papel === p && (!local || r.local === local));

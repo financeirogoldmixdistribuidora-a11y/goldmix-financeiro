@@ -1,7 +1,7 @@
-import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214164704";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214164704";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214164704";
-import { botaoCmt } from "./comentarios.js?v=20261214164704";
+import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214172940";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214172940";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214172940";
+import { botaoCmt } from "./comentarios.js?v=20261214172940";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter", "BNB"]; // digitados; Caixa interno vem do Volpe
@@ -130,7 +130,7 @@ export async function telaPagamentos(main) {
   // boletos lidos do e-mail do financeiro (SQL 33 + script do servidor): ligados ao título pelo volpe_id
   let BOLS = [], BOL = {};
   async function carregarBoletos() {
-    const { data, error } = await sb.from("boletos").select("id,volpe_id,linha,linha_ok,tipo,arquivo,arquivo_nome,status,valor,vencimento,beneficiario,remetente,assunto,motivo,recebido_em,empresa").neq("status", "descartado").order("recebido_em", { ascending: false }).limit(2000);
+    const { data, error } = await sb.from("boletos").select("id,volpe_id,linha,linha_ok,tipo,arquivo,drive_url,arquivo_nome,status,valor,vencimento,beneficiario,remetente,assunto,motivo,recebido_em,empresa").neq("status", "descartado").order("recebido_em", { ascending: false }).limit(2000);
     if (error) { BOLS = []; BOL = {}; return; } // arquivo 33 ainda não rodado
     BOLS = data || []; BOL = {}; for (const b of BOLS) if (b.status === "vinculado" && b.volpe_id) BOL[b.volpe_id] = b;
   }
@@ -511,7 +511,7 @@ export async function telaPagamentos(main) {
       <div class="scroll"><table class="nosort bolt"><thead><tr><th class="l">Recebido</th><th class="l">De / assunto</th><th class="l">Beneficiário</th><th>Vencimento</th><th>Valor</th><th class="l">Código</th><th class="l">Por que está pendente</th><th></th></tr></thead><tbody>${
         pend.map((b) => `<tr><td class="l">${b.recebido_em ? dmy(b.recebido_em.slice(0, 10)) : ""}</td><td class="wrapcell">${esc(b.remetente || "")}<div class="mute">${esc(b.assunto || "")}</div></td><td class="wrapcell">${esc(b.beneficiario || "")}</td><td>${b.vencimento ? dmy(b.vencimento) : "–"}</td><td>${b.valor != null ? fmt(+b.valor) : "–"}</td>
           <td class="l">${b.linha_ok ? `<button type="button" class="link" data-bcopy="${b.id}" title="Copia a linha digitável (só números) para colar no banco">📋 Copiar código</button>` : '<span class="tag hot">não lido</span>'}</td><td class="wrapcell mute">${esc(b.motivo || "")}</td>
-          <td class="l"><div class="bar" style="margin:0;flex-wrap:nowrap">${b.arquivo ? `<button type="button" class="link" data-bver="${b.id}">ver PDF</button>` : ""}${podeB ? `${b.linha_ok ? `<button type="button" class="link" data-bvinc="${b.id}">vincular…</button>` : ""}<button type="button" class="link" data-blinha="${b.id}">${b.linha_ok ? "corrigir linha" : "digitar linha"}</button><button type="button" class="link" data-bdesc="${b.id}">descartar</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum boleto pendente: todos os boletos lidos do e-mail estão ligados a títulos.</p>';
+          <td class="l"><div class="bar" style="margin:0;flex-wrap:nowrap">${b.arquivo ? `<button type="button" class="link" data-bver="${b.id}">ver PDF</button>` : ""}${b.drive_url ? `<a class="link" href="${esc(b.drive_url)}" target="_blank" rel="noopener" title="Abrir no Google Drive">Drive</a>` : ""}${podeB ? `${b.linha_ok ? `<button type="button" class="link" data-bvinc="${b.id}">vincular…</button>` : ""}<button type="button" class="link" data-blinha="${b.id}">${b.linha_ok ? "corrigir linha" : "digitar linha"}</button><button type="button" class="link" data-bdesc="${b.id}">descartar</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum boleto pendente: todos os boletos lidos do e-mail estão ligados a títulos.</p>';
   }
   function avisoB(t) { const d = document.createElement("div"); d.className = "toastb"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
   async function acaoB(fn, args) { const { error } = await sb.rpc(fn, args); if (error) { alert(error.message.replace(/^.*?ERROR:\s*/i, "")); return false; } await carregarBoletos(); render(); return true; }
