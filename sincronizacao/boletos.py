@@ -13,6 +13,9 @@ Uso manual (teste):  python boletos.py          -> processa agora
 import os, re, io, sys, json, imaplib, email, hashlib, datetime, urllib.request, urllib.error, urllib.parse
 from email.header import decode_header, make_header
 from email.utils import parsedate_to_datetime, parseaddr
+import logging, warnings
+logging.getLogger("pypdf").setLevel(logging.ERROR)
+warnings.filterwarnings("ignore", module="pypdf")
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 MARCADOR = 'Boletos-Sistema'
