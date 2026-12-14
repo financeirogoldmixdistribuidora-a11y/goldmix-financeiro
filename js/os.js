@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214085311";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261214085311";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214092654";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261214092654";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -16,7 +16,7 @@ const souAprov = (o) => !VER_COMO && (ctx.perfil.admin || ctx.perms.some((p) => 
 const souDono = (o) => !VER_COMO && o.solicitante === ctx.user.id;
 
 export const veSolicitacoes = () => ctx.perfil.admin || podeVer("solicitacoes") || podeVer("os_aprovar") || ctx.papeis.length > 0;
-export const veVouchers = () => ctx.perfil.admin || podeVer("vouchers") || ctx.papeis.some((p) => p.papel !== "solicitante");
+export const veVouchers = () => ctx.perfil.admin || podeVer("vouchers") || ctx.papeis.some((p) => ["operadora", "gerente"].includes(p.papel));
 
 // ---------- o que falta e quem faz (vira a fila "Para mim" e os passos da linha) ----------
 function passos(o) {
@@ -104,14 +104,14 @@ async function telaOS(main, modo) {
 
   function podeCriar() { // no "Ver como" o botão aparece (desativado), para mostrar a tela como a pessoa vê
     if (ctx.perfil.admin) return true;
-    if (modo === "vou") return ctx.papeis.some((p) => p.papel !== "solicitante") || podeEditar("vouchers");
+    if (modo === "vou") return ctx.papeis.some((p) => ["operadora", "gerente"].includes(p.papel)) || podeEditar("vouchers");
     return ctx.papeis.length > 0 || podeEditar("solicitacoes");
   }
   // locais onde posso abrir OS
   function meusLocais() {
     if (ctx.perfil.admin) return LOC;
     const mod = modo === "vou" ? "vouchers" : "solicitacoes";
-    return LOC.filter((l) => ctx.papeis.some((p) => p.local === l.codigo && (modo === "sol" || p.papel !== "solicitante")) || podeEditar(mod, l.empresa))
+    return LOC.filter((l) => ctx.papeis.some((p) => p.local === l.codigo && (modo === "sol" || ["operadora", "gerente"].includes(p.papel))) || podeEditar(mod, l.empresa))
       .filter((l) => modo === "sol" || l.tem_caixa !== false);
   }
 

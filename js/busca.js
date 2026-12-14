@@ -1,6 +1,6 @@
-import { sb } from "./app.js?v=20261214085311";
-import { $, esc, brl, dmy, short, ymd, parse, parcela } from "./util.js?v=20261214085311";
-import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261214085311";
+import { sb } from "./app.js?v=20261214092654";
+import { $, esc, brl, dmy, short, ymd, parse, parcela } from "./util.js?v=20261214092654";
+import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261214092654";
 
 /* Busca geral: procura em todos os títulos (em aberto e pagos) por fornecedor, documento, referência ou valor.
    Cada pessoa só encontra o que já pode ver (o banco filtra pelas permissões). */

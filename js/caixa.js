@@ -1,8 +1,8 @@
 // Caixa (substitui o Caixa do Goldflow): a operadora conta a gaveta (abertura, conferência avulsa, fechamento),
 // lança sangria e intercorrência e confirma suprimento. Gerente e financeiro veem os caixas do dia e se a abertura
 // bate com o fechamento anterior. Gravação só pelas funções do banco (SQL 21).
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214085311";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261214085311";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214092654";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261214092654";
 
 export const CED = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
 const chave = (v) => String(v); // 0.5 → "0.5" (igual ao banco)
@@ -72,7 +72,7 @@ ${gestor ? `<section class="band"><div class="wrap">
   <div class="card">
     <div class="ahead"><h2>Caixas do dia</h2><div class="osfil" style="margin:0">
       <button type="button" id="cxAnt" aria-label="Dia anterior">◀</button><input type="date" id="cxDia" value="${dia}" aria-label="Dia"><button type="button" id="cxProx" aria-label="Próximo dia">▶</button>
-      <select id="cxLoc" aria-label="Unidade"><option value="">Todas as unidades</option></select><button type="button" id="cxExp" data-exp>Exportar contagens</button></div></div>
+      <select id="cxLoc" aria-label="Unidade"><option value="">Todas as unidades</option></select><button type="button" id="cxExp" data-exp>Exportar período…</button></div></div>
     <div class="scroll"><table id="cxTab" class="ostab"></table></div><div class="mute" id="cxInfo"></div>
   </div></div></section>` : ""}
 <div class="ov" id="cxOv"><div class="pane" id="cxPane" role="dialog" aria-modal="true"></div></div>`;
@@ -201,10 +201,41 @@ ${gestor ? `<section class="band"><div class="wrap">
     $("cxLoc").onchange = () => { fLoc = $("cxLoc").value; renderGestao(); };
     $("cxTab").onclick = (e) => { const tr = e.target.closest("tr.osrow"); if (tr) abrir(tr.dataset.k); };
     $("cxTab").onkeydown = (e) => { const tr = e.target.closest("tr.osrow"); if (tr && e.key === "Enter") abrir(tr.dataset.k); };
+    // exportar por período (padrão: mês do dia escolhido): planilha com resumo por caixa/dia, contagens por cédula e sangrias/suprimentos
     $("cxExp").onclick = () => {
-      if (!window.XLSX) return alert("A planilha ainda está carregando. Tente de novo em alguns segundos.");
-      const linhas = C.filter((c) => c.data === dia && (!fLoc || c.local === fLoc)).map((c) => ({ Data: dmy(c.data), Hora: hora(c.criado_em), Operadora: nome(c.operadora), Unidade: locNome(c.local), Tipo: TIPOC[c.tipo], Situação: c.status, ...Object.fromEntries(CED.map((v) => ["R$ " + fmt(v), (c.cedulas || {})[chave(v)] || 0])), Total: +c.total, Obs: c.obs || "" }));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), "Contagens"); XLSX.writeFile(wb, `Contagens de caixa ${dia}.xlsx`);
+      const d0 = new Date(dia + "T12:00:00"), ini0 = ymd(new Date(d0.getFullYear(), d0.getMonth(), 1));
+      pedirValor({ titulo: "Exportar contagens de caixa", botao: "Gerar planilha", campos: `<div class="osform2"><label><span>De</span><input type="date" id="eIni" value="${ini0}" required></label><label><span>Até</span><input type="date" id="eFim" value="${dia}" required></label></div>
+        <label><span>Unidade</span><select id="eLoc"><option value="">Todas as unidades</option>${LOC.filter((l) => l.tem_caixa !== false).map((l) => `<option value="${l.codigo}" ${l.codigo === fLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></label>
+        <p class="mute">A planilha sai com 3 abas: <b>Resumo por caixa</b> (abertura × fechamento anterior, sangrias, suprimentos, fechamento), <b>Contagens</b> (cada contagem por cédula) e <b>Sangrias e suprimentos</b>.</p>`,
+        ok: async () => {
+          if (!window.XLSX) return "A planilha ainda está carregando. Tente de novo em alguns segundos.";
+          const ini = $("eIni").value, fim = $("eFim").value, lc = $("eLoc").value; if (!ini || !fim || fim < ini) return "Confira as datas.";
+          const antes = new Date(ini + "T12:00:00"); antes.setDate(antes.getDate() - 30);
+          let qc = sb.from("caixa_contagens").select("*").gte("data", ymd(antes)).lte("data", fim).order("criado_em").limit(20000);
+          let qm = sb.from("caixa_mov").select("*").gte("data", ini).lte("data", fim).order("criado_em").limit(20000);
+          let qo = sb.from("caixa_ocorrencias").select("*").gte("data", ini).lte("data", fim).limit(20000);
+          if (lc) { qc = qc.eq("local", lc); qm = qm.eq("local", lc); qo = qo.eq("local", lc); }
+          const [rc, rm, ro] = await Promise.all([qc, qm, qo]); if (rc.error) return rc.error.message;
+          const cs = rc.data || [], ms = rm.data || [], os = ro.data || [], at = cs.filter((c) => c.status === "ativa");
+          const ant = (c) => at.filter((x) => x.operadora === c.operadora && x.tipo === "fechamento" && x.criado_em < c.criado_em).pop();
+          const chaves = [...new Set([...at.filter((c) => c.data >= ini).map((c) => `${c.data}|${c.operadora}|${c.local}`), ...ms.map((m) => `${m.data}|${m.operadora}|${m.local}`)])].sort();
+          const resumo = chaves.map((k) => {
+            const [d, op, l] = k.split("|"), dc = at.filter((c) => c.data === d && c.operadora === op && c.local === l);
+            const ab = dc.find((c) => c.tipo === "abertura"), fe = [...dc].reverse().find((c) => c.tipo === "fechamento"), fa = ab ? ant(ab) : null;
+            const mv = ms.filter((m) => m.data === d && m.operadora === op && m.local === l && !["cancelada", "recusada"].includes(m.status));
+            return { Data: dmy(d), Operadora: nome(op), Unidade: locNome(l), Abertura: ab ? +ab.total : null, "Fechamento anterior": fa ? +fa.total : null, "Data do fechamento anterior": fa ? dmy(fa.data) : "",
+              "Diferença abertura": ab && fa ? Math.round((ab.total - fa.total) * 100) / 100 : null, Bate: ab && fa ? (Math.round((ab.total - fa.total) * 100) === 0 ? "sim" : "não") : "",
+              "Conferências avulsas": dc.filter((c) => c.tipo === "avulsa").length, Sangrias: mv.filter((m) => m.tipo === "sangria").reduce((a, m) => a + +m.valor, 0), Suprimentos: mv.filter((m) => m.tipo === "suprimento").reduce((a, m) => a + +m.valor, 0),
+              Fechamento: fe ? +fe.total : null, Intercorrências: os.filter((o) => o.data === d && o.operadora === op && o.local === l).map((o) => o.texto + (o.valor != null ? ` (R$ ${fmt(+o.valor)})` : "")).join(" | ") };
+          });
+          const contagens = cs.filter((c) => c.data >= ini).map((c) => ({ Data: dmy(c.data), Hora: hora(c.criado_em), Operadora: nome(c.operadora), Unidade: locNome(c.local), Tipo: TIPOC[c.tipo], Situação: c.status === "ativa" ? "ativa" : "cancelada: " + (c.motivo || ""), ...Object.fromEntries(CED.map((v) => ["R$ " + fmt(v), (c.cedulas || {})[chave(v)] || 0])), Total: +c.total, Obs: c.obs || "" }));
+          const movs = ms.map((m) => ({ Data: dmy(m.data), Hora: hora(m.criado_em), Tipo: m.tipo === "sangria" ? "Sangria" : "Suprimento", Operadora: nome(m.operadora), Unidade: locNome(m.local), Valor: +m.valor, Situação: m.status, "Resolvido por": m.resolvido_por ? nome(m.resolvido_por) : "", Motivo: m.motivo || "", Obs: m.obs || "" }));
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumo.length ? resumo : [{ Aviso: "Nenhum caixa no período" }]), "Resumo por caixa");
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(contagens.length ? contagens : [{ Aviso: "Nenhuma contagem" }]), "Contagens");
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(movs.length ? movs : [{ Aviso: "Nenhuma sangria ou suprimento" }]), "Sangrias e suprimentos");
+          XLSX.writeFile(wb, `Caixa ${lc ? locNome(lc) + " " : ""}${dmy(ini).replaceAll("/", "-")} a ${dmy(fim).replaceAll("/", "-")}.xlsx`);
+        } });
     };
   }
   // outra pessoa mudou algo (aviso em tempo real): recarrega esta tela sem perder filtros

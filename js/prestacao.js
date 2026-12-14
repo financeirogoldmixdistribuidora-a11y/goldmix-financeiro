@@ -1,21 +1,21 @@
 // Prestação de Contas (o "caderninho" do gerente): Cofre / caixa interno, Troco e Despesas de cada loja.
 // Sangria confirmada entra sozinha no cofre; suprimento confirmado sai sozinho do troco; despesas com foto do recibo;
 // o Lucas define o segmento e marca lançado no Volpe; depósito no banco pedido pelo financeiro. SQL 21.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214085311";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261214085311";
-import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261214085311";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261214092654";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261214092654";
+import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261214092654";
 
 const CONTA = { cofre: "Cofre (caixa interno)", troco: "Troco", despesas: "Despesas" };
 const NAT = { sangria: "Sangria", suprimento: "Suprimento", transferencia: "Transferência", despesa: "Despesa", deposito: "Depósito no banco", ajuste: "Ajuste" };
 const CATS = ["Limpeza", "Material de expediente", "Copa / alimentação", "Manutenção", "Transporte / combustível", "Correios / frete", "Lentes", "Outros"];
 
-export const vePrestacao = () => ctx.perfil.admin || podeVer("prestacao") || ctx.papeis.some((p) => p.papel === "gerente");
+export const vePrestacao = () => ctx.perfil.admin || podeVer("prestacao") || ctx.papeis.some((p) => p.papel === "gerente" || p.papel === "despesas");
 
 export async function telaPrestacao(main) {
   let LOC = [], NOMES = {}, MV = [], PEND = [], DEP = [], CONT = [], cofre = "", fConta = "", fPer = "mes", fNat = "", soVolpe = false, fBusca = "";
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
-  <div class="top"><div><h1>Prestação de Contas</h1><div class="mute">Cofre (caixa interno), troco e despesas da loja. Sangrias confirmadas entram sozinhas no cofre.</div></div>
+  <div class="top"><div><h1>Prestação de Contas</h1><div class="mute" id="pcSub">Cofre (caixa interno), troco e despesas da loja. Sangrias confirmadas entram sozinhas no cofre.</div></div>
     <div class="bar osacts" style="margin:0"><select id="pcCofre" aria-label="Unidade"></select><span id="pcBtns" class="bar" style="margin:0"></span></div></div>
   <div class="kpis" id="pcKpis"></div>
 </div></header>
@@ -38,6 +38,8 @@ export async function telaPrestacao(main) {
   const empresaDe = (c) => (LOC.find((l) => l.codigo === c) || {}).empresa;
   const souGerente = (c) => ctx.papeis.some((p) => p.papel === "gerente" && p.local === c);
   const edita = (c) => !VER_COMO && (ctx.perfil.admin || souGerente(c) || podeEditar("prestacao", empresaDe(c)));
+  // papel "Lança despesas": só lança despesas e vê as próprias; não vê saldos nem os outros lançamentos
+  const soDesp = (c) => !(ctx.perfil.admin || souGerente(c) || podeVer("prestacao", empresaDe(c))) && ctx.papeis.some((p) => p.papel === "despesas" && p.local === c);
   const fin = (c) => !VER_COMO && (ctx.perfil.admin || podeEditar("prestacao", empresaDe(c)));
   const nome = (id) => NOMES[id] || "–";
   const locNome = (c) => (LOC.find((l) => l.codigo === c) || { nome: c }).nome;
@@ -47,7 +49,7 @@ export async function telaPrestacao(main) {
     const [lo, n] = await Promise.all([sb.from("os_locais").select("*").order("ordem"), sb.rpc("nomes_usuarios")]);
     LOC = lo.data || []; for (const r of n.data || []) NOMES[r.id] = r.nome;
     // lojas com cofre próprio que eu posso ver
-    const cofres = LOC.filter((l) => !l.cofre && l.tem_caixa !== false && (ctx.perfil.admin || souGerente(l.codigo) || podeVer("prestacao", l.empresa)));
+    const cofres = LOC.filter((l) => !l.cofre && l.tem_caixa !== false && (ctx.perfil.admin || souGerente(l.codigo) || podeVer("prestacao", l.empresa) || ctx.papeis.some((p) => p.papel === "despesas" && p.local === l.codigo)));
     if (!cofres.length) { $("pcInfo").textContent = "Nenhuma loja liberada para você."; return; }
     let pref = ""; try { pref = localStorage.getItem("pc_cofre") || ""; } catch {}
     cofre = cofres.some((l) => l.codigo === pref) ? pref : (cofres.find((l) => souGerente(l.codigo)) || cofres[0]).codigo;
@@ -76,20 +78,29 @@ export async function telaPrestacao(main) {
   }
 
   function render() {
-    const e = edita(cofre), f = fin(cofre);
-    $("pcBtns").innerHTML = (e ? `<button class="pri" data-a="despesa">+ Despesa</button><button data-a="transf">Transferência</button><button data-a="supr">Suprimento</button><button data-a="contar">Contar cofre</button>` : "") + (f ? `<button data-a="deposito">Pedir depósito</button><button data-a="ajuste">Ajuste de saldo</button>` : "");
+    const e = edita(cofre), f = fin(cofre), sd = soDesp(cofre);
+    for (const id of ["pcConta", "pcNat", "pcVolpeL"]) $(id).style.display = sd ? "none" : "";
+    $("pcCont").closest(".card").style.display = sd ? "none" : "";
+    $("pcSub").textContent = sd ? "Lance as despesas da loja com a foto do recibo. O financeiro confere e lança no Volpe." : "Cofre (caixa interno), troco e despesas da loja. Sangrias confirmadas entram sozinhas no cofre.";
+    if (sd) { // só lança despesas: sem saldos, sem avisos, só as próprias despesas
+      $("pcBtns").innerHTML = VER_COMO ? "" : `<button class="pri" data-a="despesa">+ Despesa</button>`;
+      const h = new Date(), m0 = ymd(new Date(h.getFullYear(), h.getMonth(), 1)), doMes = MV.filter((m) => m.status === "ativo" && m.data >= m0);
+      $("pcKpis").innerHTML = `<div class="card kpi"><div class="mute">Despesas que você lançou no mês</div><div class="num">${brl(doMes.reduce((a, m) => a + +m.valor, 0))}</div><div class="mute">${doMes.length} lançamento(s)</div></div><div class="card kpi"><div class="mute">Aguardando o financeiro lançar no Volpe</div><div class="num">${MV.filter((m) => m.status === "ativo" && !m.volpe_em).length}</div><div class="mute">das suas despesas</div></div>`;
+      $("pcAvisos").innerHTML = "";
+    }
+    if (!sd) $("pcBtns").innerHTML = (e ? `<button class="pri" data-a="despesa">+ Despesa</button><button data-a="transf">Transferência</button><button data-a="supr">Suprimento</button><button data-a="contar">Contar cofre</button>` : "") + (f ? `<button data-a="deposito">Pedir depósito</button><button data-a="ajuste">Ajuste de saldo</button>` : "");
     const s = { cofre: saldo("cofre"), troco: saldo("troco"), despesas: saldo("despesas") }, aLancar = MV.filter((m) => m.natureza === "despesa" && m.status === "ativo" && !m.volpe_em);
     const k = (t, v, sub, cls = "") => `<div class="card kpi"><div class="mute">${t}</div><div class="num ${v < 0 ? "neg" : cls}">${brl(v)}</div><div class="mute">${sub}</div></div>`;
-    $("pcKpis").innerHTML = k("Cofre (caixa interno)", s.cofre, "recebe as sangrias") + k("Troco", s.troco, "suprimento dos caixas") + k("Despesas", s.despesas, "para despesas da loja") + k("Total", s.cofre + s.troco + s.despesas, "cofre + troco + despesas");
+    if (!sd) $("pcKpis").innerHTML = k("Cofre (caixa interno)", s.cofre, "recebe as sangrias") + k("Troco", s.troco, "suprimento dos caixas") + k("Despesas", s.despesas, "para despesas da loja") + k("Total", s.cofre + s.troco + s.despesas, "cofre + troco + despesas");
     // avisos: sangrias a confirmar, depósitos pedidos, despesas a lançar no Volpe
-    const av = [];
+    const av = []; if (!sd) {
     if (PEND.some((x) => x.tipo === "sangria")) av.push(`<div class="card avisoc"><h3>Sangrias aguardando confirmação</h3>${PEND.filter((x) => x.tipo === "sangria").map((x) => `<div class="pendl"><div><b>${brl(+x.valor)}</b> <span class="mute">${esc(nome(x.operadora))} · ${esc(locNome(x.local))} · ${dmy(x.data)}</span>${x.obs ? `<div class="mute">${esc(x.obs)}</div>` : ""}</div>${e ? `<div class="bar" style="margin:0"><button class="pri" data-res="${x.id}" data-ok="1">Confirmar recebimento</button><button class="danger" data-res="${x.id}">Recusar</button></div>` : ""}</div>`).join("")}</div>`);
     if (PEND.some((x) => x.tipo === "suprimento")) av.push(`<div class="card"><h3>Suprimentos aguardando a operadora</h3>${PEND.filter((x) => x.tipo === "suprimento").map((x) => `<div class="pendl"><div><b>${brl(+x.valor)}</b> <span class="mute">para ${esc(nome(x.operadora))} · ${dmy(x.data)}</span></div>${e && x.criado_por === ctx.user.id ? `<button data-cancsup="${x.id}">Cancelar</button>` : ""}</div>`).join("")}<p class="mute" style="margin:6px 0 0">Sai do troco quando ela confirmar que recebeu.</p></div>`);
     if (DEP.length) av.push(`<div class="card avisoc"><h3>Depósitos pedidos pelo financeiro</h3>${DEP.map((o) => `<div class="pendl"><div><b>${brl(+o.valor)}</b> <span class="mute">OS #${o.id} · ${esc(o.descricao)} · pedido por ${esc(nome(o.solicitante))} em ${dmy(o.criado_em.slice(0, 10))}</span>${o.depositado_em ? `<div><span class="tag ok">depositado ${when(o.depositado_em)}</span> <span class="mute">aguardando o financeiro conferir no extrato</span></div>` : ""}</div>
       <div class="bar" style="margin:0">${!o.depositado_em && e ? `<button class="pri" data-dep="${o.id}">Registrar depósito…</button>` : ""}${o.depositado_em && f ? `<button class="pri" data-depok="${o.id}">✔ Conferido no extrato</button>` : ""}</div></div>`).join("")}</div>`);
     if (f && aLancar.length) av.push(`<div class="card"><div class="ahead"><h3>Despesas a lançar no Volpe: ${aLancar.length} · ${brl(aLancar.reduce((a, m) => a + +m.valor, 0))}</h3><button data-filtvolpe="1">Ver só essas</button></div></div>`);
-    $("pcAvisos").innerHTML = av.length ? `<div class="pcav">${av.join("")}</div>` : "";
-    $("pcVolpeL").style.display = f || MV.some((m) => m.natureza === "despesa") ? "" : "none";
+    $("pcAvisos").innerHTML = av.length ? `<div class="pcav">${av.join("")}</div>` : ""; }
+    $("pcVolpeL").style.display = !sd && (f || MV.some((m) => m.natureza === "despesa")) ? "" : "none";
     // tabela
     const q = fBusca.toLowerCase().trim();
     const arr = MV.filter((m) => noPeriodo(m) && (!fConta || m.conta === fConta) && (!fNat || m.natureza === fNat) && (!soVolpe || (m.natureza === "despesa" && m.status === "ativo" && !m.volpe_em))
@@ -102,7 +113,7 @@ export async function telaPrestacao(main) {
           <td class="${m.sentido === "saida" ? "neg" : "pos"}"><b>${m.sentido === "saida" ? "−" : "+"}${fmt(+m.valor)}</b></td>
           <td class="l">${m.anexo ? `<button class="link" data-anx="${esc(m.anexo)}">📷 ver</button>` : ""}</td>
           <td class="l">${vol ? (m.volpe_em ? `<span class="tag ok" title="${esc(nome(m.volpe_por))} · ${when(m.volpe_em)}">✔ lançado</span>${f ? ` <button class="link" data-desf="${m.id}">desfazer</button>` : ""}` : f ? `<button data-volpe="${m.id}">Lançar…</button>` : '<span class="tag warn">a lançar</span>') : ""}</td>
-          <td>${!c && e && !m.volpe_em && (m.natureza === "despesa" || m.natureza === "transferencia" || f) ? `<button class="link" data-canc="${m.id}">cancelar</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="10" class="l mute">Nenhum lançamento no período.</td></tr>`}</tbody>`;
+          <td>${!c && !m.volpe_em && ((e && (m.natureza === "despesa" || m.natureza === "transferencia" || f)) || (sd && !VER_COMO && m.natureza === "despesa" && m.criado_por === ctx.user.id)) ? `<button class="link" data-canc="${m.id}">cancelar</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="10" class="l mute">Nenhum lançamento no período.</td></tr>`}</tbody>`;
     const ent = arr.filter((m) => m.status === "ativo" && m.sentido === "entrada").reduce((a, m) => a + +m.valor, 0), sai = arr.filter((m) => m.status === "ativo" && m.sentido === "saida").reduce((a, m) => a + +m.valor, 0);
     $("pcInfo").textContent = `${arr.length} lançamento(s) · entradas ${brl(ent)} · saídas ${brl(sai)}`;
     ULT = arr;
@@ -129,7 +140,7 @@ export async function telaPrestacao(main) {
       <div class="osform2"><label><span>Valor (R$)</span><input id="dVal" inputmode="decimal" required placeholder="0,00"></label><label><span>Data</span><input type="date" id="dData" value="${ymd(new Date())}" max="${ymd(new Date())}"></label>
       <label class="full"><span>Categoria</span><select id="dCat">${CATS.map((c) => `<option>${c}</option>`).join("")}</select></label></div>
       <label><span>Foto do recibo / nota (obrigatória)</span><input type="file" id="dFoto" accept="image/*,application/pdf" required></label>
-      <p class="mute">Sai da conta Despesas (saldo atual ${brl(saldo("despesas"))}). O financeiro define o segmento e lança no Volpe.</p>`,
+      <p class="mute">Sai da conta Despesas${soDesp(cofre) ? "" : ` (saldo atual ${brl(saldo("despesas"))})`}. O financeiro define o segmento e lança no Volpe.</p>`,
       ok: async () => { const v = parse($("dVal").value); if (!(v > 0)) return "Informe o valor."; if (!$("dFoto").files[0]) return "Anexe a foto do recibo."; let cam; try { cam = await enviarFoto($("dFoto").files[0]); } catch (e) { return e.message; }
         return rpc("pc_despesa", { p_cofre: cofre, p_valor: v, p_descricao: $("dDesc").value, p_categoria: $("dCat").value, p_anexo: cam, p_data: $("dData").value || null }); } });
     if (a === "transf") return pedirValor({ titulo: "Transferência entre contas", botao: "Transferir", campos: `<div class="osform2"><label><span>De</span>${contaSel("tDe", "cofre")}</label><label><span>Para</span>${contaSel("tPara", "troco")}</label><label><span>Valor (R$)</span><input id="tVal" inputmode="decimal" required placeholder="0,00"></label><label><span>Observação <span class="mute">(opcional)</span></span><input id="tObs" maxlength="200"></label></div>`,

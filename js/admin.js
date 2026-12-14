@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261214085311";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261214085311";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261214085311";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261214092654";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261214092654";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261214092654";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -105,7 +105,7 @@ export async function telaAdmin(main) {
 
   /* Papéis nas lojas (Ordens de Serviço): operadora de caixa, gerente, solicitante. Valem por local e podem ter período
      (substituto de gerente nas folgas/férias: preencha de/até e o acesso entra e sai sozinho). */
-  const PAPEL = { operadora: "Operadora de caixa", gerente: "Gerente", solicitante: "Solicitante" };
+  const PAPEL = { operadora: "Operadora de caixa", gerente: "Gerente", solicitante: "Solicitante", despesas: "Lança despesas (sem ver o cofre)" };
   const hoje = ymd(new Date());
   const locNome = (c) => (LOC.find((l) => l.codigo === c) || { nome: c }).nome;
   const vigente = (r) => (!r.inicio || r.inicio <= hoje) && (!r.fim || r.fim >= hoje);
