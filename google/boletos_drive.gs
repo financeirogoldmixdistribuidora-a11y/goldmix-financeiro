@@ -8,11 +8,11 @@
  *
  * Instalação (uma vez):
  *   1. Projeto → Configurações (engrenagem) → Propriedades do script:
- *        SUPABASE_URL         = https://<projeto>.supabase.co
  *        SUPABASE_SECRET_KEY  = chave secreta do Supabase (nunca enviar em chat)
  *   2. Escolher a função "instalar" e clicar em Executar (autorizar o acesso ao Drive).
  */
 
+const SUPABASE_URL = 'https://cvvyncwkldfymbvqkrla.supabase.co';
 const PASTA_MAE = '1LnSgVE2uDVuWZkmA61BuF3RtulyoKoht';
 const IDENTIFICAR = '00 BOLETOS A IDENTIFICAR';
 const DESCARTADOS = 'Descartados';
@@ -21,7 +21,7 @@ const UNIDADES = {
   FOR: { inicio: '01 ', cidade: 'FORTALEZA' },
   BEL: { inicio: '03 ', cidade: 'BELÉM' },
   NAT: { inicio: '05 ', cidade: 'NATAL' },
-  LAB: { inicio: null, cidade: 'LAB' },
+  LAB: { inicio: '01 ', cidade: 'FORTALEZA' },   // laboratório (filial) fica junto com Fortaleza (matriz)
 };
 
 function instalar() {
@@ -97,9 +97,9 @@ function ok_(id, driveId, url, destino, nome) {
 
 function cfg_() {
   const p = PropertiesService.getScriptProperties();
-  const url = (p.getProperty('SUPABASE_URL') || '').trim().replace(/\/+$/, '');
+  const url = ((p.getProperty('SUPABASE_URL') || SUPABASE_URL) + '').trim().replace(/\/+$/, '');
   const key = (p.getProperty('SUPABASE_SECRET_KEY') || '').trim();
-  if (!url || !key) throw new Error('Faltam SUPABASE_URL e SUPABASE_SECRET_KEY nas propriedades do script.');
+  if (!key) throw new Error('Falta SUPABASE_SECRET_KEY nas propriedades do script.');
   return { url, key };
 }
 function cab_() {
