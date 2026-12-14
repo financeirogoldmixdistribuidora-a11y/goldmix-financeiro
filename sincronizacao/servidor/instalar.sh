@@ -20,6 +20,7 @@ mkdir -p "$DIR/consultas"
 
 echo ">> Baixando o script e as consultas do repositório"
 curl -fsSL "$BASE/sincronizar.py" -o "$DIR/sincronizar.py"
+curl -fsSL "$BASE/boletos.py" -o "$DIR/boletos.py"
 curl -fsSL "$BASE/consultas/pagamentos_em_aberto.sql" -o "$DIR/consultas/pagamentos_em_aberto.sql"
 curl -fsSL "$BASE/consultas/saldo_caixas_internos.sql" -o "$DIR/consultas/saldo_caixas_internos.sql"
 curl -fsSL "$BASE/consultas/vendas_diarias.sql" -o "$DIR/consultas/vendas_diarias.sql"
@@ -33,7 +34,7 @@ curl -fsSL "$BASE/consultas/clientes_percentual.sql" -o "$DIR/consultas/clientes
 echo ">> Ambiente Python"
 [ -d "$DIR/venv" ] || python3 -m venv "$DIR/venv"
 "$DIR/venv/bin/pip" install -q --upgrade pip
-"$DIR/venv/bin/pip" install -q pymssql python-dotenv
+"$DIR/venv/bin/pip" install -q pymssql python-dotenv pypdf
 
 echo ">> Serviço contínuo: verifica a cada 30 s (seg a sáb, 7h às 19h) e só grava o que mudou"
 rm -f /etc/cron.d/goldmix-sync   # substituído pelo serviço

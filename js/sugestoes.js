@@ -1,5 +1,5 @@
-import { sb, ctx, contarSugestoes } from "./app.js?v=20261214153421";
-import { $, esc, when } from "./util.js?v=20261214153421";
+import { sb, ctx, contarSugestoes } from "./app.js?v=20261214162116";
+import { $, esc, when } from "./util.js?v=20261214162116";
 
 const ST = ["Nova", "Em andamento", "Feita", "Não será feita"];
 const PAGINAS = ["Geral", "Pagamentos do dia", "Contas a pagar", "Fluxo de caixa", "Administração"];

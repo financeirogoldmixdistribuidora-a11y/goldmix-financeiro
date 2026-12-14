@@ -485,3 +485,9 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 .mcard{display:flex;gap:14px;align-items:flex-start}.mcard h2{font-size:18px;margin:0 0 2px}.mico{font-size:30px;line-height:1}
 .mup{display:inline-block;cursor:pointer;font-size:14px;margin-top:10px;padding:6px 10px;border:1px dashed var(--line);border-radius:8px}.mup:hover{border-color:var(--navy)}
 .mview{padding:0;overflow:hidden}.mview iframe{display:block;width:100%;height:calc(100vh - 190px);min-height:520px;border:0}.mview p{padding:16px}
+/* boletos do e-mail */
+.bolb{display:flex;flex-wrap:wrap;gap:10px;margin-top:3px}
+.bolb .link{font-size:13px;font-weight:600;color:var(--navy);white-space:nowrap}
+.bolt .mono,.mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;white-space:nowrap}
+.toastb{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:99px;z-index:60;font-size:14px;box-shadow:0 6px 20px rgba(0,0,40,.25)}
+.bolt .mono{white-space:normal;word-break:break-all;display:inline-block;max-width:230px}

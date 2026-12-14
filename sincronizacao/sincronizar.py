@@ -8,6 +8,8 @@ Uso:
                                         A fila fiscal (pedidos do mês para NF/cupom) é verificada a cada minuto.
 Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
+try: import boletos   # leitura dos boletos do e-mail (opcional: só roda com GMAIL_* no .env)
+except Exception: boletos = None
 from dotenv import dotenv_values
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
@@ -261,16 +263,29 @@ def rodar(completa, st):
     return mudou
 
 def uma_vez(completa=True):
+    rodar_boletos()
     st = carregar_estado()
     try:
         for m in rodar(completa, st) or ['nada mudou']: print(m); registrar_local(m)
     except Exception as ex:
         print('ERRO', ex); registrar_local(f'ERRO {ex}'); log('sincronizacao', 0, False, str(ex))
 
+BOLETOS_A_CADA = 600      # segundos entre leituras do e-mail de boletos (todos os dias, qualquer hora)
+_ult_bol = [0.0]
+def rodar_boletos():
+    if not boletos or time.time() - _ult_bol[0] < BOLETOS_A_CADA: return
+    _ult_bol[0] = time.time()
+    try:
+        m = boletos.rodar(E, registrar_local)
+        if m: registrar_local(m); log('boletos', 0, True, m)
+    except Exception as ex:
+        registrar_local(f'ERRO boletos {ex}')
+
 def continuo():
     registrar_local('modo contínuo iniciado')
     ultima_completa, erros = 0.0, 0
     while True:
+        rodar_boletos()
         n = datetime.datetime.now()
         if n.weekday() in DIAS and HORARIO[0] <= n.hour < HORARIO[1]:
             completa = time.time() - ultima_completa >= COMPLETA_A_CADA
