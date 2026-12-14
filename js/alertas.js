@@ -1,9 +1,9 @@
 // Bolinhas de pendência no menu: quantas coisas esperam pela pessoa em cada página (e a soma no título do grupo).
 // Cada contagem usa as mesmas regras da página e só o que a pessoa pode ver (as regras de leitura do banco).
 // Atualiza ao abrir o sistema, ao trocar de página e a cada minuto.
-import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261211172950";
-import { ymd } from "./util.js?v=20261211172950";
-import { minhaVez } from "./os.js?v=20261211172950";
+import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261214085311";
+import { ymd } from "./util.js?v=20261214085311";
+import { minhaVez } from "./os.js?v=20261214085311";
 
 const tem = (k) => !!document.querySelector(`[data-nb="${k}"]`);
 const papel = (p, local) => ctx.papeis.some((r) => r.papel === p && (!local || r.local === local));
@@ -17,9 +17,7 @@ const REGRAS = {
     const { data } = await sb.from("saldos_bancarios").select("atualizado_em").order("atualizado_em", { ascending: false }).limit(1);
     const u = data?.[0]?.atualizado_em; return !u || ymd(new Date(u)) < ymd(new Date()) ? 1 : 0;
   }],
-  atendimento: ["pedidos do laboratório atrasados", () => conta(sb.from("pedidos_lab").select("nr", { count: "exact", head: true }).eq("atend", true).eq("sit_prazo", "Atrasado"))],
-  cobranca: ["pedidos prontos ou entregues com pagamento pendente (últimos 30 dias)", () => conta(sb.from("pedidos_lab").select("nr", { count: "exact", head: true })
-    .eq("cobr", true).eq("pgto", "Pendente").in("status", ["Pronto", "Entregue"]).gte("dt_pedido", ymd(new Date(Date.now() - 30 * 864e5))))],
+  // Atendimento (lab) e Cobrança (lab): sem bolinha, a pedido da Liliane (as próprias páginas já mostram os atrasados)
   credito: ["solicitações de crédito em aberto", () => conta(sb.from("cred_solicitacoes").select("id", { count: "exact", head: true }).in("status", ["pendente", "andamento"]))],
   fiscal: ["pedidos para emitir NF ou cupom", () => {
     const d = new Date(), ini = ymd(new Date(d.getFullYear(), d.getMonth(), 1));
