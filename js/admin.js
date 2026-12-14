@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261214152008";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261214152008";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261214152008";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261214152325";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261214152325";
+import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261214152325";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -32,6 +32,7 @@ export async function telaAdmin(main) {
     </form>
     <div class="msg" id="nMsg"></div>
   </div>
+  <div id="uConf"></div>
   <div class="card ulist" style="margin-top:16px"><h2>Pessoas com acesso</h2><div id="uLista" class="mute">Carregando…</div></div>
   <div class="card" style="margin-top:16px"><h2>Atualizações do Volpe</h2><div class="mute">Últimas cópias de dados do banco do Volpe para o sistema.</div><div class="scroll"><table id="tSync"></table></div></div>
 </div></section>`;
@@ -92,7 +93,18 @@ export async function telaAdmin(main) {
       ${papeisHtml(u)}
       <div class="bar"><button data-act="senha">Redefinir senha</button>${u.id === ctx.user.id ? "" : `<button data-act="ativo">${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>`}${u.id === ctx.user.id ? "" : `<button data-act="vercomo" title="Abre o sistema com as permissões desta pessoa, para conferir o que ela vê (somente leitura)">👁 Ver como ${esc(u.nome.split(" ")[0])}</button>`}<span class="msg" data-msg></span></div>
     </details>`; }
+  // conferência: quem (fora os administradores) vê as OS de todo mundo por ter módulo do financeiro nas OS
+  function renderConf() {
+    const MODS = { os_aprovar: "Aprovar", solicitacoes: "Solicitações", vouchers: "Vouchers", caixa: "Caixa", prestacao: "Prestação" };
+    const gente = U.filter((u) => !u.admin && u.ativo !== false).map((u) => ({ u, ms: [...new Set(P.filter((p) => p.usuario_id === u.id && MODS[p.modulo]).map((p) => p.modulo))], pap: PAP.some((r) => r.usuario_id === u.id) })).filter((x) => x.ms.length);
+    const semNada = U.filter((u) => !u.admin && u.ativo !== false && !P.some((p) => p.usuario_id === u.id) && !PAP.some((r) => r.usuario_id === u.id));
+    $("uConf").innerHTML = `<div class="card" style="margin-top:16px"><h2>Conferência dos acessos das Ordens de Serviço</h2>
+      <p class="mute">Estas pessoas têm módulo de OS do financeiro e por isso <b>veem as OS de todo mundo</b>. Fora do financeiro, o certo é tirar o módulo e dar o papel <b>Solicitante</b> (ou operadora/gerente) em Papéis nas lojas — aí cada um vê só as próprias.</p>
+      ${gente.length ? `<div class="scroll"><table class="nosort"><thead><tr><th class="l">Pessoa</th><th class="l">Setor</th><th class="l">Módulos de OS</th><th class="l">Papel nas lojas</th><th class="l"></th></tr></thead><tbody>${gente.map(({ u, ms, pap }) => { const st = setorDe(u); return `<tr><td class="l"><button type="button" class="link" data-ir="${u.id}">${esc(u.nome)}</button></td><td class="l">${esc(st)}</td><td class="l">${ms.map((m) => MODS[m]).join(", ")}</td><td class="l">${pap ? "tem" : '<span class="tag warn">nenhum</span>'}</td><td class="l">${st === "Financeiro" || st === "Diretoria" ? '<span class="tag ok">ok</span>' : '<span class="tag hot">conferir</span>'}</td></tr>`; }).join("")}</tbody></table></div>` : '<p class="mute">Ninguém fora dos administradores tem módulo de OS do financeiro.</p>'}
+      ${semNada.length ? `<p class="mute" style="margin-top:10px"><b>Sem nenhum acesso ainda</b> (só veem os Manuais): ${semNada.map((u) => `<button type="button" class="link" data-ir="${u.id}">${esc(u.nome)}</button>`).join(", ")}</p>` : ""}</div>`;
+  }
   function renderLista() {
+    try { renderConf(); } catch {}
     $("uLista").classList.remove("mute");
     if (!U.length) { $("uLista").innerHTML = '<p class="mute">Ninguém cadastrado.</p>'; return; }
     $("uLista").innerHTML = SETORES.map((st) => {
@@ -133,6 +145,7 @@ export async function telaAdmin(main) {
     if (s.dataset.todas) { for (const x of s.closest("tr").querySelectorAll("select[data-e]")) x.value = s.value; }
     else if (s.dataset.e) sincTodas(s.closest("tr"));
   });
+  $("uConf").addEventListener("click", (ev) => { const b = ev.target.closest("[data-ir]"); if (!b) return; reabrir(b.dataset.ir, ""); $("uLista").querySelector(`details[data-u="${b.dataset.ir}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   $("uLista").addEventListener("click", (ev) => {
     const gb = ev.target.closest("button[data-grp]");
     if (gb) { const tb = gb.closest("tbody"), uid = gb.closest("details").dataset.u, k = uid + "|" + gb.dataset.grp, ab = tb.classList.toggle("aberto"); gb.setAttribute("aria-expanded", ab); ab ? abertos.add(k) : abertos.delete(k); return; }
