@@ -34,7 +34,7 @@ curl -fsSL "$BASE/consultas/clientes_percentual.sql" -o "$DIR/consultas/clientes
 echo ">> Ambiente Python"
 [ -d "$DIR/venv" ] || python3 -m venv "$DIR/venv"
 "$DIR/venv/bin/pip" install -q --upgrade pip
-"$DIR/venv/bin/pip" install -q pymssql python-dotenv pypdf
+"$DIR/venv/bin/pip" install -q pymssql python-dotenv pypdf cryptography
 
 echo ">> Serviço contínuo: verifica a cada 30 s (seg a sáb, 7h às 19h) e só grava o que mudou"
 rm -f /etc/cron.d/goldmix-sync   # substituído pelo serviço

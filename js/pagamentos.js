@@ -1,7 +1,7 @@
-import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214162116";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214162116";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214162116";
-import { botaoCmt } from "./comentarios.js?v=20261214162116";
+import { sb, ctx, VER_COMO, podeEditar, empresasVisiveis } from "./app.js?v=20261214164108";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214164108";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214164108";
+import { botaoCmt } from "./comentarios.js?v=20261214164108";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 const BANCOS_DIG = ["Itaú", "Bradesco", "Inter", "BNB"]; // digitados; Caixa interno vem do Volpe
@@ -500,7 +500,6 @@ export async function telaPagamentos(main) {
 
   /* ---------- boletos do e-mail ---------- */
   function bolBtns(t) { const b = BOL[t.id]; return b ? `<div class="bolb"><button type="button" class="link" data-bcopy="${b.id}" title="Copia a linha digitável (só números) para colar no banco">📋 Copiar código</button>${b.arquivo ? `<button type="button" class="link" data-bver="${b.id}">📄 Ver boleto</button>` : ""}</div>` : ""; }
-  const fmtLinha = (l) => !l ? "" : l.length === 47 ? `${l.slice(0, 5)}.${l.slice(5, 10)} ${l.slice(10, 15)}.${l.slice(15, 21)} ${l.slice(21, 26)}.${l.slice(26, 32)} ${l[32]} ${l.slice(33)}` : l.replace(/(\d{11})(\d)/g, "$1-$2 ").trim();
   function renderBoletos() {
     const pend = BOLS.filter((b) => b.status === "pendente");
     const noLote = new Set(loteItens().map((t) => t.id)), lig = Object.keys(BOL).filter((k) => noLote.has(+k)).length;
@@ -509,9 +508,9 @@ export async function telaPagamentos(main) {
     $("bolInfo").textContent = `${lig} boleto(s) ligado(s) a títulos deste lote · ${pend.length} pendente(s)`;
     const podeB = !VER_COMO && (ctx.perfil.admin || ctx.perms.some((p) => p.modulo === "pagamentos" && p.pode_editar));
     $("bolLista").innerHTML = pend.length ? `<p class="mute" style="margin:4px 0 8px">Boletos lidos do e-mail que não consegui ligar sozinho a um título do Volpe. Os ligados aparecem no lote com <b>📋 Copiar código</b> e <b>📄 Ver boleto</b>.</p>
-      <div class="scroll"><table class="nosort bolt"><thead><tr><th class="l">Recebido</th><th class="l">De / assunto</th><th class="l">Beneficiário</th><th>Vencimento</th><th>Valor</th><th class="l">Linha digitável</th><th class="l">Por que está pendente</th><th></th></tr></thead><tbody>${
+      <div class="scroll"><table class="nosort bolt"><thead><tr><th class="l">Recebido</th><th class="l">De / assunto</th><th class="l">Beneficiário</th><th>Vencimento</th><th>Valor</th><th class="l">Código</th><th class="l">Por que está pendente</th><th></th></tr></thead><tbody>${
         pend.map((b) => `<tr><td class="l">${b.recebido_em ? dmy(b.recebido_em.slice(0, 10)) : ""}</td><td class="wrapcell">${esc(b.remetente || "")}<div class="mute">${esc(b.assunto || "")}</div></td><td class="wrapcell">${esc(b.beneficiario || "")}</td><td>${b.vencimento ? dmy(b.vencimento) : "–"}</td><td>${b.valor != null ? fmt(+b.valor) : "–"}</td>
-          <td class="l">${b.linha_ok ? `<span class="mono">${fmtLinha(b.linha)}</span>` : '<span class="tag hot">não lida</span>'}</td><td class="wrapcell mute">${esc(b.motivo || "")}</td>
+          <td class="l">${b.linha_ok ? `<button type="button" class="link" data-bcopy="${b.id}" title="Copia a linha digitável (só números) para colar no banco">📋 Copiar código</button>` : '<span class="tag hot">não lido</span>'}</td><td class="wrapcell mute">${esc(b.motivo || "")}</td>
           <td class="l"><div class="bar" style="margin:0;flex-wrap:nowrap">${b.arquivo ? `<button type="button" class="link" data-bver="${b.id}">ver PDF</button>` : ""}${podeB ? `${b.linha_ok ? `<button type="button" class="link" data-bvinc="${b.id}">vincular…</button>` : ""}<button type="button" class="link" data-blinha="${b.id}">${b.linha_ok ? "corrigir linha" : "digitar linha"}</button><button type="button" class="link" data-bdesc="${b.id}">descartar</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum boleto pendente: todos os boletos lidos do e-mail estão ligados a títulos.</p>';
   }
   function avisoB(t) { const d = document.createElement("div"); d.className = "toastb"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }

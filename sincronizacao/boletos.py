@@ -21,6 +21,11 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 MARCADOR = 'Boletos-Sistema'
 DIAS_BUSCA = 20          # só olha e-mails dos últimos 20 dias
 ESTADO = os.path.join(PASTA, '.boletos_vistos.json')   # e-mails já olhados que não tinham boleto (não baixa de novo)
+RELIDOS = os.path.join(PASTA, '.boletos_relidos.json')  # pendentes já relidos com esta versão do leitor
+VERSAO_LEITOR = 2
+# Senhas dos PDFs de fornecedores (início do CNPJ da Goldmix): Enel = 5 primeiros dígitos, Satisloh = 3 primeiros.
+# Para acrescentar outras sem mexer no código: BOLETO_SENHAS=senha1,senha2 no .env
+SENHAS_PDF = ['28917', '289']
 
 
 def _env():
@@ -85,12 +90,20 @@ BANCOS = {'001': 'Banco do Brasil', '033': 'Santander', '104': 'Caixa', '237': '
           '748': 'Sicredi', '756': 'Sicoob', '004': 'BNB', '260': 'Nubank', '422': 'Safra', '208': 'BTG', '336': 'C6', '323': 'Mercado Pago'}
 RE_TRECHO = re.compile(r'[0-9][0-9 .\-]{44,90}[0-9]')
 
+def _senhas():
+    extra = [x.strip() for x in (_env().get('BOLETO_SENHAS') or '').split(',') if x.strip()]
+    return [''] + extra + [x for x in SENHAS_PDF if x not in extra]
+
 def texto_pdf(dados):
     from pypdf import PdfReader
     r = PdfReader(io.BytesIO(dados))
     if r.is_encrypted:
-        try: r.decrypt('')
-        except Exception: raise ValueError('PDF protegido por senha')
+        aberto = False
+        for senha in _senhas():
+            try:
+                if r.decrypt(senha): aberto = True; break
+            except Exception: pass
+        if not aberto: raise ValueError('PDF protegido por senha')
     return '\n'.join((p.extract_text() or '') for p in r.pages[:6])
 
 def achar_linha(texto):
@@ -118,15 +131,17 @@ def achar_vencimento(texto):
         except ValueError: return None
     return None
 
+NAO_NOME = re.compile(r'comprovante|entrega|recibo|autentica|assinatura|data|nosso n|ag[eê]ncia|c[oó]digo', re.I)
+
 def achar_beneficiario(texto):
     for i, ln in enumerate(texto.splitlines()):
         if re.search(r'benefici[aá]rio|cedente', ln, re.I):
             resto = re.split(r'benefici[aá]rio( final)?|cedente', ln, flags=re.I)[-1]
             resto = re.sub(r'[:\-–]+', ' ', resto)
             resto = re.sub(r'(CNPJ|CPF)[^A-Za-z]*[\d./\-]+', '', resto, flags=re.I).strip()
-            if len(re.sub(r'[^A-Za-zÀ-ú]', '', resto)) >= 4: return ' '.join(resto.split())[:120]
+            if len(re.sub(r'[^A-Za-zÀ-ú]', '', resto)) >= 4 and not NAO_NOME.search(resto): return ' '.join(resto.split())[:120]
             linhas = texto.splitlines()
-            if i + 1 < len(linhas) and len(re.sub(r'[^A-Za-zÀ-ú]', '', linhas[i + 1])) >= 4:
+            if i + 1 < len(linhas) and len(re.sub(r'[^A-Za-zÀ-ú]', '', linhas[i + 1])) >= 4 and not NAO_NOME.search(linhas[i + 1]):
                 return ' '.join(re.sub(r'(CNPJ|CPF)[^A-Za-z]*[\d./\-]+', '', linhas[i + 1], flags=re.I).split())[:120]
     return None
 
@@ -216,7 +231,7 @@ def rodar(E=None, registrar=print):
                 except Exception as ex:
                     registrar(f'boletos: falhou ao guardar PDF ({ex})'); caminho = None
                 linha_ok = bool(info.get('linha'))
-                motivo = None if linha_ok else ('PDF protegido por senha' if 'protegido' in str(info.get('erro', '')) else
+                motivo = None if linha_ok else ('PDF protegido por senha (senha desconhecida)' if 'protegido' in str(info.get('erro', '')) else
                                                 'PDF escaneado (imagem): digite a linha' if info.get('sem_texto') else 'Não encontrei a linha digitável neste PDF')
                 row = {'origem': origem, 'recebido_em': recebido, 'remetente': remetente, 'assunto': assunto, 'arquivo': caminho,
                        'arquivo_nome': nome[:200], 'linha': info.get('linha'), 'tipo': info.get('tipo'), 'linha_ok': linha_ok,
@@ -236,11 +251,42 @@ def rodar(E=None, registrar=print):
         except Exception: pass
         try: json.dump(sorted(vistos)[-3000:], open(ESTADO, 'w'))
         except Exception: pass
+    relidos = 0
+    try: relidos = reler_pendentes(URL, KEY, registrar)
+    except Exception as ex: registrar(f'boletos: reler pendentes falhou ({ex})')
     ligados = 0
     try: ligados = int(_req('POST', f'{URL}/rest/v1/rpc/boletos_casar', KEY, {}).decode() or 0)   # também liga boletos antigos a títulos lançados depois
     except Exception as ex: registrar(f'boletos: casar falhou ({ex})')
-    if novos or ligados: return f'boletos: {novos} lido(s) de {lidos} e-mail(s), {ligados} ligado(s) a títulos'
+    if novos or ligados or relidos: return f'boletos: {novos} lido(s) de {lidos} e-mail(s), {relidos} relido(s), {ligados} ligado(s) a títulos'
     return None
+
+
+def reler_pendentes(URL, KEY, registrar=print):
+    """Relê os PDFs pendentes sem linha (ex.: com senha) quando o leitor melhora. Cada um só uma vez por versão."""
+    try: feitos = json.load(open(RELIDOS))
+    except Exception: feitos = {}
+    q = 'select=id,arquivo&status=eq.pendente&linha_ok=eq.false&arquivo=not.is.null&order=id.desc&limit=200'
+    rows = json.loads(_req('GET', f'{URL}/rest/v1/boletos?{q}', KEY).decode() or '[]')
+    n = 0
+    for r in [x for x in rows if feitos.get(str(x['id'])) != VERSAO_LEITOR][:30]:
+        feitos[str(r['id'])] = VERSAO_LEITOR
+        try:
+            info = ler_boleto(_req('GET', f'{URL}/storage/v1/object/boletos/{r["arquivo"]}', KEY))
+        except Exception as ex:
+            info = {'linha': None, 'erro': str(ex)}
+        if not info.get('linha'):
+            if 'protegido' in str(info.get('erro', '')):
+                _req('PATCH', f'{URL}/rest/v1/boletos?id=eq.{r["id"]}', KEY, {'motivo': 'PDF protegido por senha (senha desconhecida)'}, extra={'Prefer': 'return=minimal'})
+            continue
+        upd = {'linha': info['linha'], 'tipo': info['tipo'], 'linha_ok': True, 'valor': info['valor'], 'vencimento': info['vencimento'],
+               'banco': info['banco'], 'motivo': None}
+        if info.get('beneficiario'): upd['beneficiario'] = info['beneficiario']
+        if info.get('cnpj'): upd['cnpj_benef'] = info['cnpj']
+        _req('PATCH', f'{URL}/rest/v1/boletos?id=eq.{r["id"]}', KEY, upd, extra={'Prefer': 'return=minimal'})
+        n += 1
+    try: json.dump(feitos, open(RELIDOS, 'w'))
+    except Exception: pass
+    return n
 
 
 if __name__ == '__main__':
