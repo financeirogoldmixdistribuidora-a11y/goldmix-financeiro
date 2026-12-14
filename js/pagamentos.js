@@ -1,10 +1,10 @@
-import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261214152325";
-import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214152325";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214152325";
-import { botaoCmt } from "./comentarios.js?v=20261214152325";
+import { sb, ctx, podeEditar, empresasVisiveis } from "./app.js?v=20261214153421";
+import { BCO, CARD, PESSOAL, IMP } from "./config.js?v=20261214153421";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, when, empName, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214153421";
+import { botaoCmt } from "./comentarios.js?v=20261214153421";
 
 const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
-const BANCOS_DIG = ["Itaú", "Bradesco", "Inter"]; // digitados; Caixa interno vem do Volpe
+const BANCOS_DIG = ["Itaú", "Bradesco", "Inter", "BNB"]; // digitados; Caixa interno vem do Volpe
 
 /* lote: seg (seg+ter), qua (qua+qui), sex (sex a dom) */
 function calcLote(dstr) {
@@ -167,7 +167,7 @@ export async function telaPagamentos(main) {
   const ajusteTransf = (e, b) => { const t0 = SMETA[e]?.[b]?.atualizado_em || ""; let a = 0; for (const t of TREC) { if (t.feito_em <= t0) continue; if (t.de_empresa === e && t.de_banco === b) a -= +t.valor; if (t.para_empresa === e && t.para_banco === b) a += +t.valor; } return a; };
   const sal = (e, b) => (b === "Caixa interno" ? +(CX[e]?.saldo || 0) : +(S[e]?.[b] || 0) + ajusteTransf(e, b));
   // quais contas entram no cálculo (marcadas no título da tabela de saldos; fica guardado neste navegador)
-  let CONTA = { "Itaú": true, "Bradesco": false, "Inter": false, "Caixa interno": false, "Limite": false };
+  let CONTA = { "Itaú": true, "Bradesco": false, "Inter": false, "BNB": false, "Caixa interno": false, "Limite": false };
   try { Object.assign(CONTA, JSON.parse(localStorage.getItem("pag_contas") || "{}")); } catch {}
   const salTot = (e) => BCO.reduce((a, b) => a + (CONTA[b] ? sal(e, b) : 0), 0);
   const lim = (e) => +(LIM[e] || 0);

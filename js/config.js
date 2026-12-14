@@ -4,7 +4,7 @@ export const SUPABASE_URL = "https://cvvyncwkldfymbvqkrla.supabase.co";
 export const SUPABASE_KEY = "sb_publishable_XKivbBctHLMe2dVVLCMcEA_ALZYbQD-";
 
 export const EMP = [["FOR", "GOLDMIX FORTALEZA"], ["BEL", "GOLDMIX BELEM"], ["NAT", "GOLDMIX NATAL"], ["LAB", "LAB NEXT"]];
-export const BCO = ["Itaú", "Bradesco", "Inter", "Caixa interno"];
+export const BCO = ["Itaú", "Bradesco", "Inter", "BNB", "Caixa interno"];
 export const CARD = { AM: "CT AM 7422", C2: "CT ELO 7125", CB: "CT ANT 6979", CI: "CT INTER 9301", CM: "CT ANT MARCELO", CR: "CT VISA 7287" }; // nomes iguais ao cadastro de Documentos do Volpe
 export const PESSOAL = "DESPESA COM PESSOAL";
 export const IMP = ["DESPESAS TRIBUTARIAS", "IMPOSTO SOBRE LUCRO"];
