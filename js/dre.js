@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261215092549";
-import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js?v=20261215092549";
+import { sb, empresasVisiveis } from "./app.js?v=20261215125729";
+import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js?v=20261215125729";
 
 /* DRE gerencial — mesma estrutura da DRE do BI "2.0 Relatório Financeiro" (tabela Metricas), agora direto do Volpe.
    Regime de caixa: despesas pela DATA DE PAGAMENTO (valor pago rateado por segmento); receita = vendas (VW_CMV sem
@@ -18,7 +18,7 @@ const DESPESAS = [
   G("209", "Despesas com logística", [["209001", "Combustível"], ["209002", "Estacionamento"], ["209003", "Frete reposição"], ["209004", "Manutenção de veículo"], ["209005", "Viagens ADM"]]),
   G("210", "Despesa com pessoal", [["210001", "Benefícios"], ["210002", "Encargos rescisórios"], ["210003", "Salários"]]),
   G("211", "Despesas com vendas", [["211001", "Brindes"], ["211002", "Frete clientes"], ["211003", "Marketing"], ["211004", "Viagens comerciais"], ["211005", "Despesa direta de venda"]]),
-  G("212", "Despesas financeiras", [["212001", "Empréstimo contratado"], ["212002", "Juros"], ["212003", "Parcelamento de impostos"], ["212004", "Tarifas"], ["212005", "FINIMP / câmbio"], ["212006", "Tarifas FINIMP / câmbio"]]),
+  G("212", "Despesas financeiras", [["212001", "Empréstimo contratado"], ["212002", "Juros"], ["212003", "Parcelamento de impostos"], ["212004", "Tarifas"], ["212006", "Tarifas FINIMP / câmbio"]]),
   G("214", "Investimento financeiro", [["214001", "CDB"], ["214002", "Consórcio"], ["214003", "Título de capitalização"]]),
   G("215", "Melhorias", [["215001", "Melhorias"]]),
   G("218", "Retirada diretoria", [["218001", "Pró-labore"], ["218002", "DL"], ["218003", "Aquisição de cotas"], ["218004", "ADL"]]),
@@ -29,7 +29,7 @@ const IRCS = G("221", "IR e contribuição sobre o lucro", [["221001", "Contribu
 const TODOS = [IMPOSTOS, CMV, ...DESPESAS, IRCS];
 // Regras da DRE do BI (medida "Total Conta"): estes segmentos não entram na DRE (principal de empréstimo, investimentos,
 // melhorias, compras de mercadoria/insumos – o CMV vem do custo das vendas –, DL/ADL e imobilizado)
-const EXCLUIDOS = new Set(["212001", "214001", "214002", "214003", "215001", "216001", "216002", "216003", "216004", "216005", "216006", "218002", "218004", "219001", "219002", "219003", "219004"]);
+const EXCLUIDOS = new Set(["212001", "212005", "214001", "214002", "214003", "215001", "216001", "216002", "216003", "216004", "216005", "216006", "218002", "218004", "219001", "219002", "219003", "219004"]);
 const EXCL_PAIS = new Set(["101", "102", "214", "215", "216", "219"]); // receitas lançadas no contas a pagar e grupos excluídos
 // código do segmento pai pelo nome, quando a sincronização ainda não trouxe o código
 const PAI_NOME = { "DESPESAS ADM": "208", "DESPESAS COM LOGISTICA": "209", "DESPESA COM PESSOAL": "210", "DESPESAS COM VENDAS": "211", "DESPESAS FINANCEIRAS": "212", "INVEST FINANCEIRO": "214", "INVESTIMENTO FINANCEIRO": "214", "MELHORIAS": "215", "PRODUTOS REVENDA": "216", "PROVISAO ESPECIAL": "217", "RET DIRETORIA": "218", "RETIRADA DIRETORIA": "218", "IMOBILIZADO": "219", "INTANGIVEL": "220", "DESPESAS TRIBUTARIAS": "213", "IMPOSTO SOBRE LUCRO": "221" };
@@ -67,6 +67,7 @@ export function foraDaDre(r) {
   const cod = String(r.seg_cod || "").trim(), pai = /^\d{6}$/.test(cod) ? cod.slice(0, 3) : PAI_NOME[semAc(r.seg_pai)] || "";
   if (pai === "216") return "Compras de mercadoria e insumos";
   if (cod === "212001") return "Principal de empréstimos";
+  if (cod === "212005" || semAc(r.segmento) === "FINIMP/CAMBIO") return "FINIMP / câmbio";
   if (["214", "215", "219"].includes(pai)) return "Investimentos, melhorias e imobilizado";
   if (["218002", "218004"].includes(cod) || pai === "217") return "Retiradas (DL/ADL) e provisão especial";
   if (["101", "102"].includes(pai)) return "Estornos e receitas no contas a pagar";
