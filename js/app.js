@@ -1,26 +1,26 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261215125729";
-import { $, esc, ymd } from "./util.js?v=20261215125729";
-import { telaPagamentos } from "./pagamentos.js?v=20261215125729";
-import { telaAdmin } from "./admin.js?v=20261215125729";
-import { telaFluxo } from "./fluxo.js?v=20261215125729";
-import { telaContas } from "./contas.js?v=20261215125729";
-import { telaSugestoes } from "./sugestoes.js?v=20261215125729";
-import { telaEndiv } from "./endiv.js?v=20261215125729";
-import { telaFechamento } from "./fechamento.js?v=20261215125729";
-import { telaDre } from "./dre.js?v=20261215125729";
-import { telaAtendimento } from "./atendimento.js?v=20261215125729";
-import { telaCobranca } from "./cobranca.js?v=20261215125729";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261215125729";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261215125729";
-import { abrirBusca } from "./busca.js?v=20261215125729";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261215125729";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261215125729";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261215125729";
-import { telaCredito, veCredito } from "./credito.js?v=20261215125729";
-import { telaManuais } from "./manuais.js?v=20261215125729";
-import { atualizarAlertas } from "./alertas.js?v=20261215125729";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261215125729";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261215130349";
+import { $, esc, ymd } from "./util.js?v=20261215130349";
+import { telaPagamentos } from "./pagamentos.js?v=20261215130349";
+import { telaAdmin } from "./admin.js?v=20261215130349";
+import { telaFluxo } from "./fluxo.js?v=20261215130349";
+import { telaContas } from "./contas.js?v=20261215130349";
+import { telaSugestoes } from "./sugestoes.js?v=20261215130349";
+import { telaEndiv } from "./endiv.js?v=20261215130349";
+import { telaFechamento } from "./fechamento.js?v=20261215130349";
+import { telaDre } from "./dre.js?v=20261215130349";
+import { telaAtendimento } from "./atendimento.js?v=20261215130349";
+import { telaCobranca } from "./cobranca.js?v=20261215130349";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261215130349";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261215130349";
+import { abrirBusca } from "./busca.js?v=20261215130349";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261215130349";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261215130349";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261215130349";
+import { telaCredito, veCredito } from "./credito.js?v=20261215130349";
+import { telaManuais } from "./manuais.js?v=20261215130349";
+import { atualizarAlertas } from "./alertas.js?v=20261215130349";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261215130349";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */

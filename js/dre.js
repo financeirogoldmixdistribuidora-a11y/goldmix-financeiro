@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261215125729";
-import { $, esc, fmt, ymd, short, ehIntercompany } from "./util.js?v=20261215125729";
+import { sb, empresasVisiveis } from "./app.js?v=20261215130349";
+import { $, esc, fmt, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261215130349";
 
 /* DRE gerencial — mesma estrutura da DRE do BI "2.0 Relatório Financeiro" (tabela Metricas), agora direto do Volpe.
    Regime de caixa: despesas pela DATA DE PAGAMENTO (valor pago rateado por segmento); receita = vendas (VW_CMV sem
@@ -56,7 +56,7 @@ export function regraDre(r) {
   const t = { s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim() };
   const c = classificar(t);
   const paiT = /^\d{6}$/.test(t.sc) ? t.sc.slice(0, 3) : PAI_NOME[semAc(t.s)] || (/^RECEITA|ESTORNO/.test(semAc(t.sg)) ? "101" : "");
-  if (EXCLUIDOS.has(c.i) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(c.g)) return null;
+  if (EXCLUIDOS.has(c.i) || EXCLUIDOS.has(t.sc) || EXCLUIDOS.has(ITEM_NOME[semAc(t.sg)]) || EXCL_PAIS.has(paiT) || ["216", "223"].includes(c.g)) return null;
   const em = r.emissao || r.vencimento || r.pagamento;
   if (semAc(r.fornecedor).includes("ANDERSON MELO") && em >= "2025-10-01") return null; // regra do BI
   if (c.i === "217001" || c.g === "217") return em < "2026-10-01" ? { g: "218", i: "218001" } : null; // provisão especial
@@ -127,7 +127,7 @@ export async function telaDre(main) {
   async function carregar(a) {
     if (carregado[a]) return carregado[a];
     const ini = `${a - 1}-12-01`, fim = `${a}-12-31`; // dezembro anterior para a variação de janeiro
-    const COLS = "vencimento,emissao,empresa,centro_custo,seg_pai,segmento,seg_cod,referencia,fornecedor,valor";
+    const COLS = "volpe_id,vencimento,emissao,empresa,centro_custo,seg_pai,segmento,seg_cod,referencia,fornecedor,documento,valor";
     // competência = mês de EMISSÃO do título (pago ou em aberto). Até a sincronização trazer a emissão, usa o pagamento.
     const { count: comEmissao } = await sb.from("titulos_pagos").select("rateio_id", { count: "exact", head: true }).not("emissao", "is", null);
     const competencia = (comEmissao || 0) > 0;
@@ -149,6 +149,7 @@ export async function telaDre(main) {
       const t = { m: ref.slice(0, 7), e: unidadeCC(r.centro_custo, r.empresa), s: r.seg_pai || "", sg: r.segmento || "", sc: String(r.seg_cod || "").trim(), x: +((competencia ? r.valor : r.valor_pago) || 0), aberto: !r.pago };
       const c = regraDre(r); if (!c) { fora += t.x; continue; }
       Object.assign(t, c); t.nomeSeg = r.segmento || "Sem segmento";
+      Object.assign(t, { id: r.volpe_id, f: r.fornecedor || "(sem fornecedor)", r: r.referencia || "", d: r.documento || "", em: r.emissao || ref, pg: r.pagamento || null, vc: r.vencimento, cc: r.centro_custo || "" });
       T.push(t);
     }
     const emAberto = T.filter((t) => t.aberto).reduce((s, t) => s + t.x, 0);
@@ -260,15 +261,15 @@ export async function telaDre(main) {
     };
     let h = `<thead><tr><th class="l">${modo === "av" ? "% da receita" : modo === "ah" ? "Variação vs mês anterior" : modo === "aa" ? `Variação vs mesmo mês de ${ano - 1}` : "R$"}</th>${meses.map((m) => `<th>${MES3[+m.slice(5) - 1]}${m === mesAtual ? "*" : ""}</th>`).join("")}<th>Total ${ano}</th>${modo === "v" ? `<th>% receita</th><th>${ano - 1} (mesmos meses)</th><th>Var.</th>` : ""}</tr></thead><tbody>`;
     const linha = (cls, nome, serie, opts = {}) => {
-      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td><td class="mute">${temAnt ? n0(mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0)) : ""}</td><td>${varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts)}</td>` : ""}</tr>`;
+      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}${opts.i ? ` data-i="${esc(opts.i)}" data-n="${esc(nome)}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : opts.i ? `<button class="link det" title="Ver fornecedores e títulos">${esc(nome)} 🔍</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td><td class="mute">${temAnt ? n0(mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0)) : ""}</td><td>${varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts)}</td>` : ""}</tr>`;
     };
     const grupo = (g, sinal = -1) => {
       const temAlgo = todos.some((m) => v("G" + g.cod, m));
       if (!temAlgo && !["213", "223"].includes(g.cod)) return; // grupo sem nenhum pagamento no ano: não polui a tabela
       linha("rg", g.nome, (m) => sinal * v("G" + g.cod, m), { g: g.cod });
       if (abertos.has(g.cod)) {
-        for (const i of g.itens) if (todos.some((m) => v("I" + i.cod, m))) linha("ri", i.nome, (m) => sinal * v("I" + i.cod, m));
-        for (const [ik, nome] of Object.entries(extras[g.cod] || {})) linha("ri", nome + " (fora da estrutura)", (m) => sinal * v("I" + ik, m));
+        for (const i of g.itens) if (todos.some((m) => v("I" + i.cod, m))) linha("ri", i.nome, (m) => sinal * v("I" + i.cod, m), { i: i.cod });
+        for (const [ik, nome] of Object.entries(extras[g.cod] || {})) linha("ri", nome + " (fora da estrutura)", (m) => sinal * v("I" + ik, m), { i: ik });
         if (!temAlgo) h += `<tr class="ri"><td class="l mute" colspan="${meses.length + 5}">Nenhum pagamento neste grupo.</td></tr>`;
       }
     };
@@ -289,6 +290,53 @@ export async function telaDre(main) {
     $("rAbrir").textContent = abertos.size ? "Fechar todos os grupos" : "Abrir todos os grupos";
   }
 
+  // ---- detalhamento de um segmento: fornecedores → títulos (mesmas unidades e regras da DRE)
+  let DET = null;
+  function detalhe(item, nome) {
+    const E = EMPV.map((e) => e[0]).filter((k) => sel.has(k));
+    const meses = []; for (let i = 1; i <= 12; i++) { const m = `${ano}-${String(i).padStart(2, "0")}`; if (m <= mesAtual) meses.push(m); }
+    DET = { item, nome, E, meses, per: DET && DET.item === item ? DET.per : "ano", abertos: new Set() };
+    let ov = document.getElementById("ovDet");
+    if (!ov) {
+      ov = document.createElement("div"); ov.id = "ovDet"; ov.className = "ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-labelledby", "detTit");
+      ov.innerHTML = `<div class="pane" style="width:min(1100px,100%);max-height:92vh;overflow:auto"><div class="ahead"><h2 id="detTit" style="margin:0"></h2><button type="button" data-fecha>Fechar</button></div>
+        <div class="bar" style="margin:10px 0"><label class="mute">Período <select id="detPer"></select></label><span class="mute" id="detSub"></span></div>
+        <div class="scroll"><table id="detTab"></table></div></div>`;
+      document.body.appendChild(ov);
+      ov.addEventListener("click", (e) => {
+        if (e.target === ov || e.target.closest("[data-fecha]")) return ov.classList.remove("on");
+        const f = e.target.closest("tr[data-f]"); if (f) { const k = f.dataset.f; DET.abertos.has(k) ? DET.abertos.delete(k) : DET.abertos.add(k); desenharDet(); }
+      });
+      ov.addEventListener("keydown", (e) => { if (e.key === "Escape") ov.classList.remove("on"); });
+      ov.querySelector("#detPer").onchange = (e) => { DET.per = e.target.value; DET.abertos.clear(); desenharDet(); };
+    }
+    ov.classList.add("on"); desenharDet(); ov.querySelector("[data-fecha]").focus();
+  }
+  function desenharDet() {
+    const { item, nome, E, meses, per } = DET;
+    const opc = [["ano", `Ano ${ano} (até agora)`], ...meses.map((m) => [m, `${MES3[+m.slice(5) - 1]}/${ano}`])];
+    $("detPer").innerHTML = opc.map(([k, t]) => `<option value="${k}" ${k === per ? "selected" : ""}>${t}</option>`).join("");
+    $("detTit").textContent = nome;
+    const L = DADOS.T.filter((t) => t.i === item && E.includes(t.e) && (per === "ano" ? meses.includes(t.m) : t.m === per));
+    const tot = L.reduce((a, t) => a + t.x, 0);
+    const F = new Map();
+    for (const t of L) { let f = F.get(t.f); if (!f) F.set(t.f, (f = { f: t.f, x: 0, tt: new Map() })); f.x += t.x;
+      const k = [t.id, t.em, t.e].join("|"); const o = f.tt.get(k) || { ...t, x: 0 }; o.x += t.x; f.tt.set(k, o); }
+    const lista = [...F.values()].sort((a, b) => b.x - a.x);
+    $("detSub").textContent = `${E.length === EMPV.length ? "todas as unidades" : E.map(short).join(" + ")} · ${lista.length} fornecedor(es) · total ${n0(-tot)} · pelo mês de emissão e centro de custo. Clique no fornecedor para ver os títulos.`;
+    let h = `<thead><tr><th class="l">Fornecedor</th><th>Títulos</th><th>Valor</th><th>% do segmento</th></tr></thead><tbody>`;
+    for (const f of lista) {
+      const ab = DET.abertos.has(f.f);
+      h += `<tr data-f="${esc(f.f)}" class="cardrow" style="cursor:pointer"><td class="l"><button class="link">${ab ? "▾" : "▸"} ${esc(f.f)}</button></td><td>${f.tt.size}</td><td><b>${n0(-f.x)}</b></td><td class="mute">${tot ? pct(f.x / tot) : ""}</td></tr>`;
+      if (ab) {
+        h += `<tr class="subcard"><td colspan="4" style="padding:0 0 8px 18px"><table class="det2"><thead><tr><th class="l">Referência / histórico</th><th class="l">Documento</th><th>Emissão</th><th>Vencimento</th><th>Pagamento</th><th class="l">Unidade (CC)</th><th>Valor</th></tr></thead><tbody>` +
+          [...f.tt.values()].sort((a, b) => (a.em < b.em ? -1 : 1)).map((t) => `<tr><td class="l">${esc(t.r)}</td><td class="l">${esc(t.d)}</td><td>${dmy(t.em)}</td><td>${dmy(t.vc)}</td><td>${t.pg ? dmy(t.pg) : '<span class="tag warn">em aberto</span>'}</td><td class="l">${esc(short(t.e))}${t.cc && t.cc !== t.e ? ` <span class="mute">${esc(t.cc)}</span>` : ""}</td><td>${n0(-t.x)}</td></tr>`).join("") + `</tbody></table></td></tr>`;
+      }
+    }
+    if (!lista.length) h += `<tr><td class="l mute" colspan="4">Nenhum título neste período.</td></tr>`;
+    $("detTab").innerHTML = h + "</tbody>";
+  }
+
   async function atualizar() {
     $("rBase").textContent = "Carregando…";
     try { [DADOS, DANT] = await Promise.all([carregar(ano), ano - 1 >= 2025 ? carregar(ano - 1) : Promise.resolve(null)]); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
@@ -305,6 +353,6 @@ export async function telaDre(main) {
   $("rAbrir").onclick = () => { if (abertos.size) abertos.clear(); else for (const g of [...TODOS, { cod: "999" }]) abertos.add(g.cod); render(); };
   $("rPer").onchange = (e) => { perMeta = e.target.value; render(); };
   $("rPrint").onclick = () => window.print();
-  $("rTab").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-g]"); if (!tr) return; const g = tr.dataset.g; abertos.has(g) ? abertos.delete(g) : abertos.add(g); render(); });
+  $("rTab").addEventListener("click", (e) => { const ti = e.target.closest("tr[data-i]"); if (ti) return detalhe(ti.dataset.i, ti.dataset.n); const tr = e.target.closest("tr[data-g]"); if (!tr) return; const g = tr.dataset.g; abertos.has(g) ? abertos.delete(g) : abertos.add(g); render(); });
   atualizar();
 }
