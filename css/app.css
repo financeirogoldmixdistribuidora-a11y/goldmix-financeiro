@@ -499,3 +499,8 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 .dre td.cc[data-tem]::after{content:"";position:absolute;top:3px;right:3px;width:0;height:0;border-left:8px solid transparent;border-top:8px solid #9aa0b4}
 .dre td.cc[data-tem="a"]::after{border-top-color:#f39200}
 @media print{.dre td.cc[data-tem]::after{display:none}}
+/* janela de aprovações pendentes */
+#ovAprov .aptab td{vertical-align:top}
+#ovAprov .apbt{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#ovAprov .apbt a{font-size:13px}
+#ovAprov .msg.err{color:#b3261e}

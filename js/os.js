@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261215130650";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261215130650";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261215151006";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261215151006";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -13,15 +13,26 @@ const modTipo = (t) => (t === "voucher" ? "vouchers" : t === "deposito" ? "prest
 // quem eu sou nesta OS
 const souFin = (o) => !VER_COMO && podeEditar(modTipo(o.tipo), o.empresa);
 const souAprov = (o) => !VER_COMO && (ctx.perfil.admin || ctx.perms.some((p) => p.modulo === "os_aprovar" && p.empresa === o.empresa));
+// posso aprovar ESTA OS? (alçada pelo valor; na dupla aprovação, não pode ser quem já deu a 1ª)
+export const podeAprovarOS = (o) => !VER_COMO && o.status === "pendente" && o.aprovacao === "pendente" && (o.valor || 0) <= (ctx.alcada || 0) && o.aprov1_por !== ctx.user.id;
 const souDono = (o) => !VER_COMO && o.solicitante === ctx.user.id;
 
+// quem pode aprovar um valor (texto para o solicitante e para quem não tem alçada)
+let ALCADAS = [], DUPLA = 1e15, NOMES_AL = {};
+function quemAprova(v) {
+  const nomes = ALCADAS.filter((a) => a.lim >= v).map((a) => (NOMES_AL[a.id] || "").split(" ")[0]).filter(Boolean);
+  const lista = nomes.length > 1 ? nomes.slice(0, -1).join(", ") + " ou " + nomes.at(-1) : nomes[0] || "aprovador";
+  return v >= DUPLA ? `precisa de 2 aprovações (${nomes.join(" e ") || "diretores"})` : `aprova: ${lista}`;
+}
 export const veSolicitacoes = () => ctx.perfil.admin || podeVer("solicitacoes") || podeVer("os_aprovar") || ctx.papeis.length > 0;
 export const veVouchers = () => ctx.perfil.admin || podeVer("vouchers") || ctx.papeis.some((p) => ["operadora", "gerente"].includes(p.papel));
 
 // ---------- o que falta e quem faz (vira a fila "Para mim" e os passos da linha) ----------
 function passos(o) {
   const ok = (feito, nome, quem, em) => ({ feito: !!feito, nome, quem, em });
-  const ap = o.aprovacao === "nao_se_aplica" ? [] : [ok(["aprovada", "automatica"].includes(o.aprovacao), o.aprovacao === "automatica" ? "Aprovação (automática)" : "Aprovação", o.aprovado_por, o.aprovado_em)];
+  const ap = o.aprovacao === "nao_se_aplica" ? [] : o.aprov1_por
+    ? [ok(true, "1ª aprovação", o.aprov1_por, o.aprov1_em), ok(o.aprovacao === "aprovada", "2ª aprovação", o.aprovado_por, o.aprovado_em)]
+    : [ok(["aprovada", "automatica"].includes(o.aprovacao), o.aprovacao === "automatica" ? "Aprovação (automática)" : "Aprovação", o.aprovado_por, o.aprovado_em)];
   if (o.tipo === "voucher") return [ok(o.volpe_em, "Conferido e lançado no Volpe", o.volpe_por, o.volpe_em)];
   if (o.tipo === "cartao") return [...ap, ok(o.entregue_em, "Cartão entregue", o.entregue_por, o.entregue_em), ok(o.uso_em, "Valor e comprovante", o.solicitante, o.uso_em),
     ok(o.devolvido_em, "Cartão devolvido", o.devolvido_por, o.devolvido_em), ok(o.volpe_em, "Conciliado no Volpe", o.volpe_por, o.volpe_em)];
@@ -31,7 +42,7 @@ function passos(o) {
 }
 // próxima coisa que EU tenho que fazer nesta OS (ou null)
 export function minhaVez(o) {
-  if (o.status === "pendente" && o.aprovacao === "pendente" && souAprov(o)) return "Aprovar";
+  if (podeAprovarOS(o)) return o.aprov1_por ? "Dar a 2ª aprovação" : "Aprovar";
   if (o.status === "devolvida" && souDono(o)) return "Corrigir e reenviar";
   if (o.status !== "em_processamento") return null;
   if (o.tipo === "cartao") {
@@ -125,9 +136,11 @@ async function telaOS(main, modo) {
     if (os.error) { $("oInfo").textContent = /os_|relation|does not exist/i.test(os.error.message) ? "Falta rodar os arquivos 18 e 19 no Supabase." : "Erro: " + os.error.message; return; }
     const comp = new Set((an.data || []).filter((a) => a.tipo === "comprovante_banco").map((a) => a.os_id));
     L = (os.data || []).map((o) => ({ ...o, valor: o.valor == null ? null : +o.valor, valor_real: o.valor_real == null ? null : +o.valor_real, temCompBanco: comp.has(o.id) }));
-    for (const r of n.data || []) NOMES[r.id] = r.nome;
+    for (const r of n.data || []) NOMES[r.id] = NOMES_AL[r.id] = r.nome;
     LOC = lo.data || []; CART = ca.data || [];
     ALC = +((cf.data || []).find((c) => c.chave === "alcada_auto")?.valor || 100);
+    DUPLA = +((cf.data || []).find((c) => c.chave === "alcada_dupla")?.valor || 1e15);
+    const { data: al } = await sb.from("os_alcadas").select("usuario_id,limite"); ALCADAS = (al || []).map((a) => ({ id: a.usuario_id, lim: a.limite == null ? Infinity : +a.limite }));
     if ($("oAlc")) $("oAlc").textContent = fmt(ALC);
     const locsUsados = [...new Set(L.map((o) => o.local))];
     $("oLoc").innerHTML = `<option value="">Todas as unidades</option>` + LOC.filter((l) => locsUsados.includes(l.codigo)).map((l) => `<option value="${l.codigo}" ${l.codigo === fLoc ? "selected" : ""}>${esc(l.nome)}</option>`).join("");
@@ -236,7 +249,8 @@ async function telaOS(main, modo) {
 
     // botões conforme a vez de cada um
     const B = [];
-    if (aberta && aprov && o.status === "pendente" && o.aprovacao === "pendente") B.push(["aprovar", "Aprovar", "pri"], ["recusar", "Recusar", "danger"]);
+    if (aberta && podeAprovarOS(o)) B.push(["aprovar", o.aprov1_por ? "Dar a 2ª aprovação" : "Aprovar", "pri"], ["recusar", "Recusar", "danger"]);
+    else if (aberta && o.status === "pendente" && o.aprovacao === "pendente" && (aprov || ctx.alcada)) B.push(["_info", o.aprov1_por === ctx.user.id ? "Você já aprovou — falta a 2ª aprovação" : `Acima da sua alçada — ${quemAprova(o.valor || 0)}`]);
     if (fin && o.status === "em_processamento") {
       if (o.tipo === "voucher") B.push(o.volpe_em ? ["desfazer_volpe", "Desfazer lançamento"] : ["volpe", "✔ Conferido e lançado no Volpe", "pri"]);
       else if (o.tipo === "cartao") {
@@ -265,7 +279,7 @@ async function telaOS(main, modo) {
       ${o.status === "devolvida" || (o.status === "cancelada" && o.motivo) ? `<div class="osmot"><b>${o.status === "devolvida" ? "O que precisa corrigir" : "Motivo"}:</b> ${esc(o.motivo)}</div>` : ""}
       <div class="card" style="margin-top:14px"><div style="white-space:pre-wrap">${esc(o.descricao)}</div>${d.obs ? `<div class="mute" style="margin-top:6px;white-space:pre-wrap">Obs.: ${esc(d.obs)}</div>` : ""}<div class="osgrid">${campos.join("")}</div></div>
       <div class="card" style="margin-top:12px"><h3>Etapas</h3><ol class="osetapas">${passos(o).map((p) => `<li class="${p.feito ? "on" : ""}"><span>${esc(p.nome)}</span><span class="mute">${p.feito ? (p.em ? `${esc(nome(p.quem))} · ${when(p.em)}` : "feito") : "pendente"}</span></li>`).join("")}</ol>
-        ${B.length ? `<div class="bar" id="oAcoes">${B.map(([a, t, c]) => `<button data-a="${a}" class="${c || ""}">${t}</button>`).join("")}</div>` : ""}<div class="msg" id="oMsg"></div><div id="oExtra"></div></div>
+        ${B.length ? `<div class="bar" id="oAcoes">${B.map(([a, t, c]) => a === "_info" ? `<span class="mute">${esc(t)}</span>` : `<button data-a="${a}" class="${c || ""}">${t}</button>`).join("")}</div>` : ""}<div class="msg" id="oMsg"></div><div id="oExtra"></div></div>
       <div class="card" style="margin-top:12px"><div class="ahead"><h3>Anexos</h3>${!VER_COMO && aberta ? `<label class="up"><input type="file" id="oUp" multiple accept="image/*,application/pdf" hidden><span>+ Anexar arquivo</span></label>` : ""}</div>
         <div id="oAnx">${(an.data || []).map((a) => `<div class="anx"><button class="link" data-anx="${esc(a.caminho)}">${a.tipo === "comprovante_banco" ? "🧾" : a.tipo === "comprovante" ? "📷" : "📎"} ${esc(a.nome)}</button><span class="mute">${a.tipo === "comprovante_banco" ? "comprovante do pagamento" : a.tipo === "comprovante" ? "comprovante" : ""} · ${esc(nome(a.por))} · ${when(a.em)}</span></div>`).join("") || '<p class="mute">Nenhum anexo.</p>'}</div></div>
       <div class="card" style="margin-top:12px"><h3>Histórico</h3><ul class="oshist">${(ev.data || []).map((e) => `<li><b>${esc(ACAO[e.acao] || e.acao)}</b> <span class="mute">${esc(nome(e.por))} · ${when(e.em)}</span>${e.texto ? `<div>${esc(e.texto)}</div>` : ""}</li>`).join("")}</ul>
@@ -359,7 +373,7 @@ async function telaOS(main, modo) {
       $("fCanc").onclick = fechar;
       if ($("fVolta")) $("fVolta").onclick = () => { tipo = ""; desenha(); };
       for (const b of m.querySelectorAll("[data-t]")) b.onclick = () => { tipo = b.dataset.t; desenha(); };
-      const alc = () => { if (!$("fAlc")) return; const v = parse($("fVal").value); $("fAlc").textContent = v > 0 ? (v <= ALC ? "✓ dentro da alçada: aprovação automática" : "vai para aprovação (Rodrigo, Liliane ou Marcelo)") : ""; };
+      const alc = () => { if (!$("fAlc")) return; const v = parse($("fVal").value); $("fAlc").textContent = v > 0 ? (v <= ALC ? "✓ dentro da alçada: aprovação automática" : `vai para aprovação — ${quemAprova(v)}`) : ""; };
       if ($("fVal")) { $("fVal").oninput = alc; alc(); }
       const pri = m.querySelector("input,textarea,select:not([disabled])"); if (pri) pri.focus();
       $("fForm").onsubmit = salvar;

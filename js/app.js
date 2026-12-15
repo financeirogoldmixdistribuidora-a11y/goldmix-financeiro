@@ -1,26 +1,27 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261215130650";
-import { $, esc, ymd } from "./util.js?v=20261215130650";
-import { telaPagamentos } from "./pagamentos.js?v=20261215130650";
-import { telaAdmin } from "./admin.js?v=20261215130650";
-import { telaFluxo } from "./fluxo.js?v=20261215130650";
-import { telaContas } from "./contas.js?v=20261215130650";
-import { telaSugestoes } from "./sugestoes.js?v=20261215130650";
-import { telaEndiv } from "./endiv.js?v=20261215130650";
-import { telaFechamento } from "./fechamento.js?v=20261215130650";
-import { telaDre } from "./dre.js?v=20261215130650";
-import { telaAtendimento } from "./atendimento.js?v=20261215130650";
-import { telaCobranca } from "./cobranca.js?v=20261215130650";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261215130650";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261215130650";
-import { abrirBusca } from "./busca.js?v=20261215130650";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261215130650";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261215130650";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261215130650";
-import { telaCredito, veCredito } from "./credito.js?v=20261215130650";
-import { telaManuais } from "./manuais.js?v=20261215130650";
-import { atualizarAlertas } from "./alertas.js?v=20261215130650";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261215130650";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261215151006";
+import { $, esc, ymd } from "./util.js?v=20261215151006";
+import { telaPagamentos } from "./pagamentos.js?v=20261215151006";
+import { telaAdmin } from "./admin.js?v=20261215151006";
+import { telaFluxo } from "./fluxo.js?v=20261215151006";
+import { telaContas } from "./contas.js?v=20261215151006";
+import { telaSugestoes } from "./sugestoes.js?v=20261215151006";
+import { telaEndiv } from "./endiv.js?v=20261215151006";
+import { telaFechamento } from "./fechamento.js?v=20261215151006";
+import { telaDre } from "./dre.js?v=20261215151006";
+import { telaAtendimento } from "./atendimento.js?v=20261215151006";
+import { telaCobranca } from "./cobranca.js?v=20261215151006";
+import { avisarAprovacoes } from "./aprovacoes.js?v=20261215151006";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261215151006";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261215151006";
+import { abrirBusca } from "./busca.js?v=20261215151006";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261215151006";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261215151006";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261215151006";
+import { telaCredito, veCredito } from "./credito.js?v=20261215151006";
+import { telaManuais } from "./manuais.js?v=20261215151006";
+import { atualizarAlertas } from "./alertas.js?v=20261215151006";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261215151006";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -176,6 +177,7 @@ function rota() {
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
+  avisarAprovacoes().catch(() => {}); // ao abrir o sistema: aprovações pendentes para quem aprova
   contarSugestoes();
   atualizarAlertas().catch(() => {});
   if (r === "pagamentos") telaPagamentos(main);
@@ -208,14 +210,15 @@ async function iniciar() {
     ctx.real = { user: session.user, perfil: eu };
     ctx.user = { ...session.user, id: VER_COMO.id };
   }
-  const [{ data: perfil }, { data: perms }, { data: papeis }] = await Promise.all([
+  const [{ data: perfil }, { data: perms }, { data: papeis }, { data: alcada }] = await Promise.all([
     sb.from("usuarios").select("id,nome,email,admin,ativo,trocar_senha").eq("id", ctx.user.id).maybeSingle(),
     sb.from("permissoes").select("modulo,empresa,pode_editar").eq("usuario_id", ctx.user.id),
     sb.from("os_papeis").select("local,papel,inicio,fim").eq("usuario_id", ctx.user.id), // papéis nas lojas (Ordens de Serviço)
+    sb.from("os_alcadas").select("limite").eq("usuario_id", ctx.user.id).maybeSingle(), // alçada de aprovação das OS
   ]);
   if (VER_COMO && !perfil) { sessionStorage.removeItem("ver_como"); location.reload(); return; }
   if (!perfil || (!perfil.ativo && !VER_COMO)) { await sb.auth.signOut(); return telaLogin("Este acesso não está ativo. Fale com a administradora."); }
-  ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || []; { const h = ymd(new Date()); ctx.papeis = (papeis || []).filter((r) => (!r.inicio || r.inicio <= h) && (!r.fim || r.fim >= h)); }
+  ctx.perfil = VER_COMO ? { ...perfil, trocar_senha: false } : perfil; ctx.perms = perms || []; ctx.alcada = alcada ? (alcada.limite == null ? Infinity : +alcada.limite) : 0; { const h = ymd(new Date()); ctx.papeis = (papeis || []).filter((r) => (!r.inicio || r.inicio <= h) && (!r.fim || r.fim >= h)); }
   travarExportacao();
   rota();
   if (!VER_COMO) iniciarNotificacoes().catch(() => {});

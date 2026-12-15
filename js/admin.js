@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261215130650";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261215130650";
-import { $, esc, when, senhaAleatoria, ymd, dmy } from "./util.js?v=20261215130650";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261215151006";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261215151006";
+import { $, esc, when, senhaAleatoria, ymd, dmy, fmt, parse } from "./util.js?v=20261215151006";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -32,6 +32,7 @@ export async function telaAdmin(main) {
     </form>
     <div class="msg" id="nMsg"></div>
   </div>
+  <div class="card" style="margin-top:16px" id="alcCard"><h2>Alçadas de aprovação das Solicitações (OS)</h2><div class="mute">Carregando…</div></div>
   <div id="uConf"></div>
   <div class="card ulist" style="margin-top:16px"><h2>Pessoas com acesso</h2><div id="uLista" class="mute">Carregando…</div></div>
   <div class="card" style="margin-top:16px"><h2>Atualizações do Volpe</h2><div class="mute">Últimas cópias de dados do banco do Volpe para o sistema.</div><div class="scroll"><table id="tSync"></table></div></div>
@@ -48,7 +49,7 @@ export async function telaAdmin(main) {
       sb.from("os_locais").select("*").order("ordem"),
     ]);
     U = u.data || []; P = p.data || []; PAP = pa.data || []; LOC = lo.data || []; semOS = !!lo.error;
-    renderLista();
+    renderLista(); renderAlcadas();
     $("tSync").innerHTML = `<thead><tr><th>Quando</th><th class="l">Dados</th><th>Linhas</th><th class="l">Situação</th></tr></thead><tbody>` +
       (s.data || []).map((r) => `<tr><td>${when(r.em)}</td><td class="l">${r.tabela === "titulos_pagar" ? "Títulos a pagar" : r.tabela === "caixas_internos" ? "Caixas internos" : esc(r.tabela)}</td><td>${r.linhas ?? ""}</td><td class="l">${r.ok ? '<span class="tag ok">ok</span>' : '<span class="tag hot">erro</span> ' + esc(r.mensagem || "")}</td></tr>`).join("") + "</tbody>";
   }
@@ -102,6 +103,49 @@ export async function telaAdmin(main) {
       <p class="mute">Estas pessoas têm módulo de OS do financeiro e por isso <b>veem as OS de todo mundo</b>. Fora do financeiro, o certo é tirar o módulo e dar o papel <b>Solicitante</b> (ou operadora/gerente) em Papéis nas lojas — aí cada um vê só as próprias.</p>
       ${gente.length ? `<div class="scroll"><table class="nosort"><thead><tr><th class="l">Pessoa</th><th class="l">Setor</th><th class="l">Módulos de OS</th><th class="l">Papel nas lojas</th><th class="l"></th></tr></thead><tbody>${gente.map(({ u, ms, pap }) => { const st = setorDe(u); return `<tr><td class="l"><button type="button" class="link" data-ir="${u.id}">${esc(u.nome)}</button></td><td class="l">${esc(st)}</td><td class="l">${ms.map((m) => MODS[m]).join(", ")}</td><td class="l">${pap ? "tem" : '<span class="tag warn">nenhum</span>'}</td><td class="l">${st === "Financeiro" || st === "Diretoria" ? '<span class="tag ok">ok</span>' : '<span class="tag hot">conferir</span>'}</td></tr>`; }).join("")}</tbody></table></div>` : '<p class="mute">Ninguém fora dos administradores tem módulo de OS do financeiro.</p>'}
       ${semNada.length ? `<p class="mute" style="margin-top:10px"><b>Sem nenhum acesso ainda</b> (só veem os Manuais): ${semNada.map((u) => `<button type="button" class="link" data-ir="${u.id}">${esc(u.nome)}</button>`).join(", ")}</p>` : ""}</div>`;
+  }
+  // ---- alçadas: até quanto cada pessoa aprova; aprovação automática; dupla aprovação
+  async function renderAlcadas() {
+    const [a, c] = await Promise.all([sb.from("os_alcadas").select("*"), sb.from("os_config").select("*")]);
+    const box = $("alcCard"); if (!box) return;
+    if (a.error) { box.innerHTML = `<h2>Alçadas de aprovação das Solicitações (OS)</h2><div class="mute">Falta rodar o arquivo 40 no Supabase.</div>`; return; }
+    const cf = Object.fromEntries((c.data || []).map((x) => [x.chave, x.valor]));
+    const AL = Object.fromEntries((a.data || []).map((x) => [x.usuario_id, x.limite]));
+    const ativos = U.filter((u) => u.ativo !== false);
+    const comAlc = ativos.filter((u) => u.id in AL), outros = ativos.filter((u) => !(u.id in AL));
+    const linha = (u) => { const l = AL[u.id]; return `<tr data-u="${u.id}"><td class="l">${esc(u.nome)}</td>
+      <td class="l"><label class="chk"><input type="checkbox" data-sem ${l == null ? "checked" : ""}> sem limite</label> <input class="alcv" inputmode="decimal" style="width:120px" value="${l == null ? "" : fmt(+l)}" ${l == null ? "disabled" : ""} aria-label="Alçada de ${esc(u.nome)} em reais"></td>
+      <td><button type="button" data-salva>Salvar</button> <button type="button" class="link" data-tira>tirar alçada</button></td></tr>`; };
+    box.innerHTML = `<h2>Alçadas de aprovação das Solicitações (OS)</h2>
+      <div class="mute">Até quanto cada pessoa aprova compras, pagamentos e cartões. Quem não está na lista <b>não aprova</b> (mesmo administrador). Vale no banco de dados.</div>
+      <div class="ufrm" style="margin:12px 0"><label>Aprovação automática até (R$)<input id="alcAuto" inputmode="decimal" value="${fmt(+(cf.alcada_auto || 0))}"></label>
+        <label>Dupla aprovação a partir de (R$)<input id="alcDupla" inputmode="decimal" value="${fmt(+(cf.alcada_dupla || 0))}"></label>
+        <button type="button" id="alcCfg">Salvar valores</button></div>
+      <div class="mute" style="font-size:13px;margin-bottom:6px">Na dupla aprovação, a OS precisa de duas pessoas diferentes, cada uma com alçada para o valor.</div>
+      <div class="scroll"><table class="nosort"><thead><tr><th class="l">Pessoa</th><th class="l">Aprova até</th><th></th></tr></thead><tbody id="alcTab">${comAlc.map(linha).join("") || `<tr><td class="l mute" colspan="3">Ninguém com alçada.</td></tr>`}</tbody></table></div>
+      <div class="bar" style="margin-top:8px"><select id="alcNovo"><option value="">Dar alçada a…</option>${outros.map((u) => `<option value="${u.id}">${esc(u.nome)}</option>`).join("")}</select><button type="button" id="alcAdd">Adicionar</button><span class="msg" id="alcMsg"></span></div>`;
+    const msg = (t, ok) => { $("alcMsg").textContent = t; $("alcMsg").className = "msg " + (ok ? "ok" : "err"); };
+    box.onchange = (e) => { if (e.target.matches("[data-sem]")) { const i = e.target.closest("tr").querySelector(".alcv"); i.disabled = e.target.checked; if (!e.target.checked) i.focus(); } };
+    box.onclick = async (e) => {
+      const tr = e.target.closest("tr[data-u]");
+      if (e.target.matches("[data-salva]")) {
+        const sem = tr.querySelector("[data-sem]").checked, v = parse(tr.querySelector(".alcv").value);
+        if (!sem && !(v > 0)) return msg("Informe o valor ou marque sem limite.");
+        const { error } = await sb.from("os_alcadas").upsert({ usuario_id: tr.dataset.u, limite: sem ? null : v, atualizado_em: new Date().toISOString() });
+        error ? msg(error.message) : (msg("Alçada salva.", true), renderAlcadas());
+      } else if (e.target.matches("[data-tira]")) {
+        if (!confirm("Tirar a alçada? A pessoa deixa de aprovar solicitações.")) return;
+        const { error } = await sb.from("os_alcadas").delete().eq("usuario_id", tr.dataset.u); error ? msg(error.message) : renderAlcadas();
+      } else if (e.target.id === "alcAdd") {
+        const id = $("alcNovo").value; if (!id) return;
+        const { error } = await sb.from("os_alcadas").insert({ usuario_id: id, limite: 0.01 }); error ? msg(error.message) : (await renderAlcadas(), msg("Defina o valor e clique em Salvar.", true));
+      } else if (e.target.id === "alcCfg") {
+        const au = parse($("alcAuto").value), du = parse($("alcDupla").value);
+        if (!(au >= 0) || !(du > au)) return msg("A dupla aprovação precisa ser maior que a aprovação automática.");
+        const r = await Promise.all([sb.from("os_config").update({ valor: String(au) }).eq("chave", "alcada_auto"), sb.from("os_config").update({ valor: String(du) }).eq("chave", "alcada_dupla")]);
+        const er = r.find((x) => x.error); er ? msg(er.error.message) : msg("Valores salvos.", true);
+      }
+    };
   }
   function renderLista() {
     try { renderConf(); } catch {}
