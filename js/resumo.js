@@ -1,10 +1,10 @@
 // Resumo da diretoria: tela inicial de Rodrigo, Marcelo, Liliane e Samuel (módulo "resumo").
 // Só leitura, montada com os mesmos dados das outras páginas: títulos a pagar/pagos, vendas, saldos e a DRE do último mês fechado.
-import { sb, ctx } from "./app.js?v=20261215154559";
-import { CARD } from "./config.js?v=20261215154559";
-import { $, esc, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261215154559";
-import { pendentesParaMim, avisarAprovacoes } from "./aprovacoes.js?v=20261215154559";
-import { regraDre } from "./dre.js?v=20261215154559";
+import { sb, ctx } from "./app.js?v=20261215175243";
+import { CARD } from "./config.js?v=20261215175243";
+import { $, esc, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261215175243";
+import { pendentesParaMim, avisarAprovacoes } from "./aprovacoes.js?v=20261215175243";
+import { regraDre } from "./dre.js?v=20261215175243";
 
 const R = (v) => (v < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(v)).toLocaleString("pt-BR");
 const P = (v) => (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
@@ -75,7 +75,7 @@ export async function telaResumo(main) {
       pagina("titulos_pagos", "volpe_id,vencimento,pagamento,emissao,empresa,centro_custo,seg_pai,segmento,seg_cod,referencia,valor,valor_pago", (q) => q.or(`vencimento.gte.${ini3},emissao.gte.${mFech}-01`).order("rateio_id")),
       pagina("vendas_diarias", "data,valor", (q) => q.gte("data", addD(hoje, -470)).order("data")),
       sb.from("saldos_bancarios").select("empresa,saldo,atualizado_em"), sb.from("caixas_internos").select("empresa,saldo"),
-      pagina("vendas_dre", "data,garantia,valor,cmv", (q) => q.gte("data", mFech + "-01").lte("data", mFech + "-31").order("data")),
+      pagina("vendas_dre", "data,garantia,valor,cmv", (q) => q.gte("data", mFech + "-01").lt("data", iniMes).order("data")),
     ]);
     if (!main.isConnected) return;
     const A = abertos.filter((t) => !ehIntercompany(t.referencia)).map((t) => ({ ...t, valor: +t.valor }));
