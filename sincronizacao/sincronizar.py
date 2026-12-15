@@ -8,7 +8,7 @@ Uso:
                                           · títulos em aberto: a cada 1 min · baixas dos últimos 3 dias: 3 min · caixas internos e vendas de hoje: 5 min
                                           · laboratório (30 dias) e fila fiscal: 3 min · itens dos pedidos novos: 10 min
                                           · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias
-                                          · uma vez por dia, depois das 19h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
+                                          · uma vez por dia, a partir das 18h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
                                             percentual dos clientes (as consultas mais pesadas, fora do horário de uso do ERP)
 Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
@@ -23,7 +23,7 @@ EMP = {'1': 'FOR', '3': 'BEL', '5': 'NAT', '7': 'LAB'}
 CAIXA = {'CXIF': 'FOR', 'CXIB': 'BEL', 'CXIN': 'NAT'}
 INTERVALO = 60            # segundos entre verificações
 COMPLETA_A_CADA = 7200    # segundos entre recargas "completas" (2 h)
-NOITE = (19, 22)          # janela da carga diária pesada (depois do expediente)
+NOITE = (18, 22)          # janela da carga diária pesada (lojas já fechadas; roda no servidor, não depende de nenhum computador ligado)
 HORARIO = (7, 19)         # das 7h às 19h
 DIAS = {0, 1, 2, 3, 4, 5} # segunda a sábado
 ESTADO = os.path.join(PASTA, '.estado.json')
@@ -312,6 +312,12 @@ def continuo():
     while True:
         rodar_boletos()
         n = datetime.datetime.now()
+        if n.weekday() in DIAS and NOITE[0] <= n.hour < NOITE[1]:  # carga diária pesada, uma vez por dia
+            st = carregar_estado()
+            if st.get('diaria') != n.date().isoformat():
+                try:
+                    for m in rodar_diaria(st): registrar_local(m)
+                except Exception as ex: registrar_local(f'ERRO carga diária {ex}')
         if n.weekday() in DIAS and HORARIO[0] <= n.hour < HORARIO[1]:
             completa = time.time() - ultima_completa >= COMPLETA_A_CADA
             st = carregar_estado()
@@ -326,11 +332,6 @@ def continuo():
                 if erros in (1, 10, 100): log('sincronizacao', 0, False, str(ex))  # não lota o histórico
             time.sleep(INTERVALO if erros < 3 else 120)
         else:
-            st = carregar_estado()
-            if n.weekday() in DIAS and NOITE[0] <= n.hour < NOITE[1] and st.get('diaria') != n.date().isoformat():
-                try:
-                    for m in rodar_diaria(st): registrar_local(m)
-                except Exception as ex: registrar_local(f'ERRO carga diária {ex}')
             time.sleep(60)
 
 if __name__ == '__main__':
