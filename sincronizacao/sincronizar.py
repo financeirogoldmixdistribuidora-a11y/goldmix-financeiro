@@ -1,11 +1,15 @@
 """Goldmix Financeiro - copia dados do Volpe (SQL Server, só leitura) para o Supabase.
 
 Uso:
-  python sincronizar.py              -> uma sincronização completa (títulos, caixas e 500 dias de vendas)
-  python sincronizar.py --continuo   -> fica rodando: a cada 30 s (seg a sáb, 7h-19h) verifica títulos, caixas
-                                        vendas de hoje/ontem e baixas dos últimos 3 dias, e só grava o que mudou; a cada 30 min recarrega
-                                        o histórico de vendas e a lista completa de títulos pagos.
-                                        A fila fiscal (pedidos do mês para NF/cupom) é verificada a cada minuto.
+  python sincronizar.py              -> uma sincronização completa (títulos, caixas, vendas de 60 dias, laboratório)
+  python sincronizar.py --tudo       -> idem + a carga diária pesada (histórico de vendas desde 2025, DRE, itens do laboratório)
+  python sincronizar.py --continuo   -> fica rodando (seg a sáb, 7h-19h) e só grava o que mudou. Frequências pensadas para NÃO pesar
+                                        no Volpe (dez/2026: o TI apontou lentidão no ERP):
+                                          · títulos em aberto: a cada 1 min · baixas dos últimos 3 dias: 3 min · caixas internos e vendas de hoje: 5 min
+                                          · laboratório (30 dias) e fila fiscal: 3 min · itens dos pedidos novos: 10 min
+                                          · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias
+                                          · uma vez por dia, depois das 19h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
+                                            percentual dos clientes (as consultas mais pesadas, fora do horário de uso do ERP)
 Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 try: import boletos   # leitura dos boletos do e-mail (opcional: só roda com GMAIL_* no .env)
@@ -17,12 +21,17 @@ E = dotenv_values(os.path.join(PASTA, '.env'))
 URL, KEY = E['SUPABASE_URL'].strip(), E['SUPABASE_SERVICE_KEY'].strip()
 EMP = {'1': 'FOR', '3': 'BEL', '5': 'NAT', '7': 'LAB'}
 CAIXA = {'CXIF': 'FOR', 'CXIB': 'BEL', 'CXIN': 'NAT'}
-INTERVALO = 30            # segundos entre verificações
-COMPLETA_A_CADA = 1800    # segundos entre recargas completas das vendas
+INTERVALO = 60            # segundos entre verificações
+COMPLETA_A_CADA = 7200    # segundos entre recargas "completas" (2 h)
+NOITE = (19, 22)          # janela da carga diária pesada (depois do expediente)
 HORARIO = (7, 19)         # das 7h às 19h
 DIAS = {0, 1, 2, 3, 4, 5} # segunda a sábado
 ESTADO = os.path.join(PASTA, '.estado.json')
 
+def vez(st, chave, seg):
+    """True se já passou `seg` segundos desde a última vez (e marca agora). Evita consultar o Volpe mais que o necessário."""
+    if time.time() - st.get(chave, 0) < seg: return False
+    st[chave] = time.time(); return True
 def agora(): return datetime.datetime.now(datetime.timezone.utc).isoformat()
 def ler_sql(nome): return open(os.path.join(PASTA, 'consultas', nome), encoding='utf-8').read()
 def cl(s): return ' '.join(str(s or '').split()) or None
@@ -86,10 +95,11 @@ def coleta_vendas(dias):
     return sorted([{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'valor': round(float(r['v'] or 0), 2)}
                    for r in volpe(sql) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa']))
 
-def coleta_vendas_dre():
+def coleta_vendas_dre(ini='2025-01-01', ini_custo='2025-01-01'):
+    sql = ler_sql('vendas_dre.sql').replace('{INI_CUSTO}', ini_custo).replace('{INI}', ini)
     return sorted([{'data': r['d'], 'empresa': EMP[str(r['e']).strip()], 'garantia': bool(r['g']), 'valor': round(float(r['v'] or 0), 2),
                     'cmv': round(float(r['cmv'] or 0), 2), 'cmv_estimado': bool(r['est'])}
-                   for r in volpe(ler_sql('vendas_dre.sql')) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa'], r['garantia']))
+                   for r in volpe(sql) if str(r['e']).strip() in EMP], key=lambda r: (r['data'], r['empresa'], r['garantia']))
 
 def coleta_pagos(recentes):
     filtro = "and m.DT_PAGAMENTO >= dateadd(day,-3,cast(getdate() as date))" if recentes else ""
@@ -134,30 +144,29 @@ def gravar_lab(rows, st, completa):
         for k in [k for k in hs if k not in vivos]: del hs[k]
     return len(mud)
 
-def coleta_lab_itens(dias):
-    return [{'item': num(r['item']), 'nr': num(r['nr']), 'produto': cl(r['produto']), 'qtd': float(r['qtd'] or 0),
-             'unit': round(float(r['unit'] or 0), 4), 'total': round(float(r['total'] or 0), 2)}
-            for r in volpe(ler_sql('lab_itens.sql').replace('{DIAS}', str(dias))) if num(r['nr']) is not None and num(r['item']) is not None]
+def coleta_lab_itens(nrs):
+    """Itens dos pedidos da lista (consulta por número de pedido, 500 por vez, usando o índice)."""
+    nrs = sorted({int(n) for n in nrs if n}); out = []
+    for i in range(0, len(nrs), 500):
+        sql = ler_sql('lab_itens.sql').replace('{NRS}', ','.join(str(n) for n in nrs[i:i+500]))
+        out += [{'item': num(r['item']), 'nr': num(r['nr']), 'produto': cl(r['produto']), 'qtd': float(r['qtd'] or 0),
+                 'unit': round(float(r['unit'] or 0), 4), 'total': round(float(r['total'] or 0), 2)}
+                for r in volpe(sql) if num(r['nr']) is not None and num(r['item']) is not None]
+    return out
 
 def rodar_lab(completa, st, mudou):
-    """Pedidos do laboratório: a cada minuto os últimos 45 dias; na carga completa 180 dias + itens."""
-    if not completa and time.time() - st.get('lab_ts', 0) < 60: return
-    st['lab_ts'] = time.time()
+    """Pedidos do laboratório: a cada 3 min os últimos 30 dias; a cada 2 h, 180 dias. Itens: dos pedidos novos a cada 10 min
+    (só os pedidos dos últimos 3 dias) e de todos, uma vez por dia à noite (rodar_diaria)."""
+    if not completa and not vez(st, 'lab_ts', 180): return
     try:
-        n = gravar_lab(coleta_lab(180 if completa else 45), st, completa)
+        rows = coleta_lab(180 if completa else 30)
+        n = gravar_lab(rows, st, completa)
         if n: mudou.append(f'pedidos_lab: {n} alterados')
-        if completa:
-            it = coleta_lab_itens(180); h = hsh(it)
-            if st.get('lab_itens') != h:
-                ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in it]
-                for i in range(0, len(rows), 1000): api('POST', 'pedidos_lab_itens?on_conflict=item', rows[i:i+1000], 'resolution=merge-duplicates')
-                api('DELETE', 'pedidos_lab_itens?sincronizado_em=lt.' + urllib.parse.quote(ts))
-                st['lab_itens'] = h; mudou.append(f'pedidos_lab_itens: {len(it)} linhas')
-            log('pedidos_lab', n, True)
-        elif st.get('lab_itens_rapido', 0) + 300 < time.time():  # itens dos pedidos novos: a cada 5 min (últimos 3 dias)
-            st['lab_itens_rapido'] = time.time()
-            it = coleta_lab_itens(3); ts = agora()
-            if it: api('POST', 'pedidos_lab_itens?on_conflict=item', [dict(r, sincronizado_em=ts) for r in it], 'resolution=merge-duplicates')
+        if completa: log('pedidos_lab', n, True)
+        if vez(st, 'lab_itens_rapido', 600):
+            lim = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
+            it = coleta_lab_itens([r['nr'] for r in rows if (r['dt_pedido'] or '') >= lim]); ts = agora()
+            for i in range(0, len(it), 1000): api('POST', 'pedidos_lab_itens?on_conflict=item', [dict(r, sincronizado_em=ts) for r in it[i:i+1000]], 'resolution=merge-duplicates')
     except Exception as ex:  # não derruba o resto da sincronização
         log('pedidos_lab', 0, False, str(ex)); registrar_local(f'ERRO pedidos_lab {ex}')
 
@@ -177,8 +186,7 @@ def coleta_fiscal():
 
 def rodar_fiscal(completa, st, mudou):
     """Grava só os pedidos que mudaram; na carga completa (ou na virada do mês) apaga os que saíram do mês."""
-    if not completa and time.time() - st.get('fiscal_ts', 0) < 60: return
-    st['fiscal_ts'] = time.time()
+    if not completa and not vez(st, 'fiscal_ts', 180): return
     try:
         rows = coleta_fiscal(); hs = st.setdefault('fiscal_h', {}); ts = agora()
         mes = datetime.date.today().strftime('%Y-%m')
@@ -199,8 +207,7 @@ def rodar_fiscal(completa, st, mudou):
         log('fiscal_fila', 0, False, str(ex)); registrar_local(f'ERRO fiscal_fila {ex}')
 
 def rodar_percentual(completa, st, mudou):
-    """Percentual de faturamento dos clientes (cadastro comercial): só na carga completa (a cada 30 min)."""
-    if not completa: return
+    """Percentual de faturamento dos clientes (cadastro comercial): uma vez por dia (rodar_diaria)."""
     try:
         rows = [{'cliente': int(r['cli']), 'nome': cl(r['nome']), 'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'ie': cl(r['ie']),
                  'perc_cadastrado': float(r['perc_cad']) if r['perc_cad'] is not None else None, 'perc': float(r['perc'] or 0),
@@ -217,42 +224,31 @@ def rodar_percentual(completa, st, mudou):
 def rodar(completa, st):
     mudou = []
     rodar_fiscal(completa, st, mudou)
-    rodar_percentual(completa, st, mudou)
     t = coleta_titulos(); h = hsh(t)
     if completa or st.get('titulos') != h:
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
         st['titulos'] = h; mudou.append(f'titulos_pagar: {n} linhas')
         log('titulos_pagar', len(t), True)
-    c = coleta_caixas(); h = hsh(c)
-    if completa or st.get('caixas') != h:
+    c = coleta_caixas() if completa or vez(st, 'caixas_ts', 300) else None; h = hsh(c) if c else st.get('caixas')
+    if c and (completa or st.get('caixas') != h):
         ts = agora()
         api('POST', 'caixas_internos?on_conflict=empresa', [dict(r, sincronizado_em=ts) for r in c], 'resolution=merge-duplicates')
         st['caixas'] = h; mudou.append(f'caixas_internos: {len(c)} linhas')
         log('caixas_internos', len(c), True)
-    v = coleta_vendas(max(500, (datetime.date.today() - datetime.date(2025, 1, 1)).days + 1) if completa else 1); h = hsh(v)  # completa: desde 01/01/2025 (fechamento)
-    chave = 'vendas_full' if completa else 'vendas_hoje'
-    if completa or st.get(chave) != h:
+    v = coleta_vendas(60 if completa else 1) if completa or vez(st, 'vendas_ts', 300) else None  # histórico desde 2025: só à noite (rodar_diaria)
+    h = hsh(v) if v is not None else None
+    chave = 'vendas_60' if completa else 'vendas_hoje'
+    if v is not None and (completa or st.get(chave) != h):
         ts = agora()
         rows = [dict(r, sincronizado_em=ts) for r in v]
         for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
         st[chave] = h; mudou.append(f'vendas_diarias: {len(v)} linhas')
         if completa: log('vendas_diarias', len(v), True)
-    if completa and time.time() - st.get('vendas_dre_ts', 0) > 7200:  # vendas com custo (DRE): consulta pesada, no máximo a cada 2 h
-        st['vendas_dre_ts'] = time.time()
-        try:
-            vd = coleta_vendas_dre(); h = hsh(vd)
-            if st.get('vendas_dre') != h:
-                ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in vd]
-                for i in range(0, len(rows), 500): api('POST', 'vendas_dre?on_conflict=data,empresa,garantia', rows[i:i+500], 'resolution=merge-duplicates')
-                api('DELETE', 'vendas_dre?sincronizado_em=lt.' + urllib.parse.quote(ts))
-                st['vendas_dre'] = h; mudou.append(f'vendas_dre: {len(vd)} linhas')
-            log('vendas_dre', len(vd), True)
-        except Exception as ex:  # não derruba o resto da sincronização
-            log('vendas_dre', 0, False, str(ex)); registrar_local(f'ERRO vendas_dre {ex}')
+    # vendas da DRE (VW_CMV com custo): consulta pesada mesmo para poucos dias (~25 s) — só na carga noturna (rodar_diaria)
     rodar_lab(completa, st, mudou)
-    pg = coleta_pagos(recentes=not completa); h = hsh(pg)
+    pg = coleta_pagos(recentes=not completa) if completa or vez(st, 'pagos_ts', 180) else None; h = hsh(pg) if pg is not None else None
     chave = 'pagos_full' if completa else 'pagos_rec'
-    if completa or st.get(chave) != h:
+    if pg is not None and (completa or st.get(chave) != h):
         gravar_pagos(pg, completa)
         st[chave] = h; mudou.append(f'titulos_pagos: {len(pg)} linhas')
         if completa: log('titulos_pagos', len(pg), True)
@@ -262,11 +258,40 @@ def rodar(completa, st):
     salvar_estado(st)
     return mudou
 
+def gravar_vendas_dre(vd, ini, st, mudou):
+    """Grava as vendas da DRE a partir de `ini` e apaga, só nesse período, o que não veio mais."""
+    ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in vd]
+    for i in range(0, len(rows), 500): api('POST', 'vendas_dre?on_conflict=data,empresa,garantia', rows[i:i+500], 'resolution=merge-duplicates')
+    api('DELETE', 'vendas_dre?data=gte.' + ini + '&sincronizado_em=lt.' + urllib.parse.quote(ts))
+    mudou.append(f'vendas_dre: {len(vd)} linhas desde {ini}'); log('vendas_dre', len(vd), True)
+
+def rodar_diaria(st):
+    """Carga pesada, uma vez por dia depois do expediente: histórico de vendas, DRE completa, itens do laboratório, percentual."""
+    mudou = []
+    try:
+        v = coleta_vendas((datetime.date.today() - datetime.date(2025, 1, 1)).days + 1); ts = agora()
+        rows = [dict(r, sincronizado_em=ts) for r in v]
+        for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
+        mudou.append(f'vendas_diarias: {len(v)} linhas (histórico)'); log('vendas_diarias', len(v), True)
+    except Exception as ex: log('vendas_diarias', 0, False, str(ex)); registrar_local(f'ERRO vendas_diarias {ex}')
+    try: gravar_vendas_dre(coleta_vendas_dre(), '2025-01-01', st, mudou)
+    except Exception as ex: log('vendas_dre', 0, False, str(ex)); registrar_local(f'ERRO vendas_dre {ex}')
+    try:
+        nrs = [int(k) for k in st.get('lab_h', {})] or [r['nr'] for r in coleta_lab(180)]
+        it = coleta_lab_itens(nrs); ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in it]
+        for i in range(0, len(rows), 1000): api('POST', 'pedidos_lab_itens?on_conflict=item', rows[i:i+1000], 'resolution=merge-duplicates')
+        if rows: api('DELETE', 'pedidos_lab_itens?sincronizado_em=lt.' + urllib.parse.quote(ts))
+        mudou.append(f'pedidos_lab_itens: {len(it)} linhas')
+    except Exception as ex: log('pedidos_lab', 0, False, str(ex)); registrar_local(f'ERRO pedidos_lab_itens {ex}')
+    rodar_percentual(True, st, mudou)
+    st['diaria'] = datetime.date.today().isoformat(); salvar_estado(st)
+    return mudou
+
 def uma_vez(completa=True):
     rodar_boletos()
     st = carregar_estado()
     try:
-        for m in rodar(completa, st) or ['nada mudou']: print(m); registrar_local(m)
+        for m in (rodar(completa, st) + (rodar_diaria(st) if '--tudo' in sys.argv else [])) or ['nada mudou']: print(m); registrar_local(m)
     except Exception as ex:
         print('ERRO', ex); registrar_local(f'ERRO {ex}'); log('sincronizacao', 0, False, str(ex))
 
@@ -301,6 +326,11 @@ def continuo():
                 if erros in (1, 10, 100): log('sincronizacao', 0, False, str(ex))  # não lota o histórico
             time.sleep(INTERVALO if erros < 3 else 120)
         else:
+            st = carregar_estado()
+            if n.weekday() in DIAS and NOITE[0] <= n.hour < NOITE[1] and st.get('diaria') != n.date().isoformat():
+                try:
+                    for m in rodar_diaria(st): registrar_local(m)
+                except Exception as ex: registrar_local(f'ERRO carga diária {ex}')
             time.sleep(60)
 
 if __name__ == '__main__':
