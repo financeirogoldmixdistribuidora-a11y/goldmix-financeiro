@@ -1,5 +1,6 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261215130405";
-import { $, esc, fmt, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261215130405";
+import { sb, empresasVisiveis } from "./app.js?v=20261215130630";
+import { cmtChave, carregarAbertos } from "./comentarios.js?v=20261215130630";
+import { $, esc, fmt, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261215130630";
 
 /* DRE gerencial — mesma estrutura da DRE do BI "2.0 Relatório Financeiro" (tabela Metricas), agora direto do Volpe.
    Regime de caixa: despesas pela DATA DE PAGAMENTO (valor pago rateado por segmento); receita = vendas (VW_CMV sem
@@ -111,7 +112,7 @@ export async function telaDre(main) {
   <div class="scroll" style="margin-top:8px"><table id="rMetas" class="nosort"></table></div>
 </div></section>
 <section class="band"><div class="wrap card">
-  <div class="mute noprint" style="margin-bottom:8px">Clique num grupo para abrir os segmentos. Valores em R$; despesas com sinal negativo.</div>
+  <div class="mute noprint" style="margin-bottom:8px">Clique num grupo para abrir os segmentos e num segmento (🔍) para ver fornecedores e títulos. <b>Clique num valor para comentar</b> — células com comentário ficam marcadas (laranja = em aberto). Valores em R$; despesas com sinal negativo.</div>
   <div class="scroll"><table id="rTab" class="dre nosort"></table></div>
 </div></section>`;
 
@@ -260,8 +261,18 @@ export async function telaDre(main) {
       return n0(x);
     };
     let h = `<thead><tr><th class="l">${modo === "av" ? "% da receita" : modo === "ah" ? "Variação vs mês anterior" : modo === "aa" ? `Variação vs mesmo mês de ${ano - 1}` : "R$"}</th>${meses.map((m) => `<th>${MES3[+m.slice(5) - 1]}${m === mesAtual ? "*" : ""}</th>`).join("")}<th>Total ${ano}</th>${modo === "v" ? `<th>% receita</th><th>${ano - 1} (mesmos meses)</th><th>Var.</th>` : ""}</tr></thead><tbody>`;
+    // comentário numa célula: chave = dre:<mês ou ano-AAAA>:<linha>
+    const uni = E.length === EMPV.length ? "todas as unidades" : E.map(short).join(" + ");
+    const celCmt = (serie, m, nome, key) => {
+      if (!E.length) return "";
+      const k = `dre:${m}:${key}`, c = cmtChave(k), per = m.startsWith("ano-") ? `ano ${ano}` : `${MES3[+m.slice(5) - 1]}/${m.slice(0, 4)}`;
+      const val = m.startsWith("ano-") ? tot(serie) : serie(m);
+      const d = esc(JSON.stringify({ m: "dre", e: E[0], k, r: `DRE · ${nome.replace(/^[=(−) ]+/, "")} · ${per} · ${uni} · ${n0(val)}` }));
+      return ` data-cmt="${d}" title="${c.total ? `${c.total} comentário(s)${c.abertos ? `, ${c.abertos} em aberto` : ""} — clique para ver` : "Clique para comentar"}"${c.total ? ` data-tem="${c.abertos ? "a" : "x"}"` : ""}`;
+    };
     const linha = (cls, nome, serie, opts = {}) => {
-      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}${opts.i ? ` data-i="${esc(opts.i)}" data-n="${esc(nome)}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : opts.i ? `<button class="link det" title="Ver fornecedores e títulos">${esc(nome)} 🔍</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}">${cel(serie, m, i, opts)}</td>`).join("")}<td><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td><td class="mute">${temAnt ? n0(mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0)) : ""}</td><td>${varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts)}</td>` : ""}</tr>`;
+      const key = opts.k || (opts.g ? "G" + opts.g : opts.i ? "I" + opts.i : semAc(nome).replace(/[^A-Z0-9]+/g, "_"));
+      h += `<tr class="${cls}"${opts.g ? ` data-g="${opts.g}"` : ""}${opts.i ? ` data-i="${esc(opts.i)}" data-n="${esc(nome)}"` : ""}><td class="l">${opts.g ? `<button class="link">${abertos.has(opts.g) ? "▾" : "▸"} ${esc(nome)}</button>` : opts.i ? `<button class="link det" title="Ver fornecedores e títulos">${esc(nome)} 🔍</button>` : esc(nome)}</td>${meses.map((m, i) => `<td class="cc ${modo === "v" && serie(m) < -0.5 && (cls.includes("rt") || cls.includes("rl")) ? "neg" : ""}"${celCmt(serie, m, nome, key)}>${cel(serie, m, i, opts)}</td>`).join("")}<td class="cc"${celCmt(serie, "ano-" + ano, nome, key)}><b>${celTot(serie, opts)}</b></td>${modo === "v" ? `<td class="mute">${opts.rec ? "100%" : rec ? pct(tot(serie) / rec) : ""}</td><td class="mute">${temAnt ? n0(mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0)) : ""}</td><td>${varCel(tot(serie), mesesAnt.reduce((a, m) => a + (serie(m) || 0), 0), opts)}</td>` : ""}</tr>`;
     };
     const grupo = (g, sinal = -1) => {
       const temAlgo = todos.some((m) => v("G" + g.cod, m));
@@ -339,9 +350,11 @@ export async function telaDre(main) {
 
   async function atualizar() {
     $("rBase").textContent = "Carregando…";
-    try { [DADOS, DANT] = await Promise.all([carregar(ano), ano - 1 >= 2025 ? carregar(ano - 1) : Promise.resolve(null)]); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
+    try { [DADOS, DANT] = await Promise.all([carregar(ano), ano - 1 >= 2025 ? carregar(ano - 1) : Promise.resolve(null), carregarAbertos().catch(() => {})]); } catch (e) { $("rBase").textContent = "Não foi possível carregar: " + (e.message || e); return; }
     if (main.isConnected) render();
   }
+  const aoMudarCmt = async () => { if (!main.isConnected) return document.removeEventListener("comentarios-mudaram", aoMudarCmt); await carregarAbertos(); if (DADOS) render(); };
+  document.addEventListener("comentarios-mudaram", aoMudarCmt);
   $("rAno").onchange = (e) => { ano = +e.target.value; atualizar(); };
   try { const g = JSON.parse(localStorage.getItem("dre_unidades") || "null"); if (Array.isArray(g) && g.length) { sel = new Set(g.filter((k) => EMPV.some((e) => e[0] === k))); for (const c of $("rEmp").querySelectorAll("input")) c.checked = sel.has(c.value); } } catch (e) {}
   $("rEmp").addEventListener("change", (e) => {

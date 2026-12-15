@@ -493,3 +493,9 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 .bolt .mono{white-space:normal;word-break:break-all;display:inline-block;max-width:230px}
 #ovDet .det2{width:100%;font-size:13px;background:#fafbff}#ovDet .det2 th{font-size:12px}
 .dre tr.ri button.det{font-weight:400;text-align:left}.dre tr.ri button.det:hover{text-decoration:underline}
+/* comentários nas células da DRE */
+.dre td.cc{cursor:pointer;position:relative}
+.dre td.cc:hover{outline:2px solid #c9cdf5;outline-offset:-2px;background:#f4f5ff}
+.dre td.cc[data-tem]::after{content:"";position:absolute;top:3px;right:3px;width:0;height:0;border-left:8px solid transparent;border-top:8px solid #9aa0b4}
+.dre td.cc[data-tem="a"]::after{border-top-color:#f39200}
+@media print{.dre td.cc[data-tem]::after{display:none}}

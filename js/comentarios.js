@@ -1,18 +1,27 @@
-import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261215130405";
-import { $, esc, when, short } from "./util.js?v=20261215130405";
+import { sb, ctx, podeVer, podeEditar } from "./app.js?v=20261215130630";
+import { $, esc, when, short } from "./util.js?v=20261215130630";
 
 /* Comentários sobre títulos: o diretor comenta (ex.: "jogar o vencimento para março"), o financeiro faz no Volpe e marca como executado.
    Qualquer elemento com data-cmt='{"m":"fluxo","e":"FOR","id":123,"r":"resumo"}' abre a janela de comentário. */
 
 let ABERTOS = new Map(); // volpe_id -> nº de comentários em aberto
+let ABERTOS_CH = new Map(); // chave (ex.: célula da DRE) -> nº de comentários em aberto
+let TODOS_CH = new Map(); // chave -> nº total de comentários (abertos + executados)
 let NOMES = {};
 
 export async function carregarAbertos() {
-  const { data } = await sb.from("comentarios").select("volpe_id").eq("status", "aberto");
-  ABERTOS = new Map(); for (const r of data || []) if (r.volpe_id) ABERTOS.set(r.volpe_id, (ABERTOS.get(r.volpe_id) || 0) + 1);
+  const [{ data }, { data: ch }] = await Promise.all([
+    sb.from("comentarios").select("volpe_id,chave").eq("status", "aberto"),
+    sb.from("comentarios").select("chave").not("chave", "is", null).limit(5000),
+  ]);
+  ABERTOS = new Map(); ABERTOS_CH = new Map(); TODOS_CH = new Map();
+  for (const r of data || []) { if (r.volpe_id) ABERTOS.set(r.volpe_id, (ABERTOS.get(r.volpe_id) || 0) + 1); if (r.chave) ABERTOS_CH.set(r.chave, (ABERTOS_CH.get(r.chave) || 0) + 1); }
+  for (const r of ch || []) TODOS_CH.set(r.chave, (TODOS_CH.get(r.chave) || 0) + 1);
   const b = document.getElementById("navCmt"); if (b) { const n = (data || []).length; b.textContent = n || ""; b.style.display = n ? "" : "none"; }
   return ABERTOS;
 }
+// comentários de uma chave (célula da DRE): { abertos, total }
+export function cmtChave(k) { return { abertos: ABERTOS_CH.get(k) || 0, total: TODOS_CH.get(k) || 0 }; }
 // botão 💬 para pôr numa linha de título
 export function botaoCmt(modulo, t) {
   const n = ABERTOS.get(t.id) || 0;
@@ -48,18 +57,19 @@ export async function executar(id, resposta) {
 }
 export async function abrirComentario(d, aoMudar) {
   const ov = janela(); ov.classList.add("on");
-  $("cmtRes").textContent = d.r || ""; $("cmtTxt").value = ""; $("cmtMsg").textContent = "";
+  $("cmtRes").textContent = d.r || ""; $("cmtTxt").value = "";
+  $("cmtTxt").placeholder = d.k ? "Ex.: por que o Predial subiu neste mês? Conferir os lançamentos." : "Ex.: jogar o vencimento para março"; $("cmtMsg").textContent = "";
   const podeExec = ctx.perfil.admin || podeEditar(d.m, d.e) || podeVer("comentarios");
   async function lista() {
     await nomes();
-    const { data } = await sb.from("comentarios").select("*").eq("volpe_id", d.id).order("criado_em");
+    const { data } = await (d.k ? sb.from("comentarios").select("*").eq("chave", d.k) : sb.from("comentarios").select("*").eq("volpe_id", d.id)).order("criado_em");
     $("cmtLista").innerHTML = (data || []).length ? data.map((c) => linhaCmt(c, podeExec)).join("") : `<p class="mute">Nenhum comentário ainda.</p>`;
   }
   await lista();
   $("cmtEnviar").onclick = async () => {
     const t = $("cmtTxt").value.trim(); if (!t) return;
     $("cmtEnviar").disabled = true;
-    const { error } = await sb.from("comentarios").insert({ modulo: d.m, empresa: d.e, volpe_id: d.id, resumo: d.r, texto: t });
+    const { error } = await sb.from("comentarios").insert({ modulo: d.m, empresa: d.e, volpe_id: d.k ? null : d.id, chave: d.k || null, resumo: d.r, texto: t });
     $("cmtEnviar").disabled = false;
     if (error) { $("cmtMsg").textContent = "Não foi possível enviar: " + error.message; return; }
     $("cmtTxt").value = ""; await lista(); await carregarAbertos(); aoMudar && aoMudar();
@@ -82,7 +92,7 @@ document.addEventListener("click", (e) => {
 /* ---------- página "Comentários": tudo que os diretores pediram, para o financeiro executar ---------- */
 export async function telaComentarios(main) {
   let filtro = "aberto";
-  main.innerHTML = `<header class="band hero" style="padding-bottom:18px"><div class="wrap"><div class="top"><div><h1>Comentários</h1><div class="mute">Pedidos dos diretores sobre títulos · faça no Volpe e marque como executado</div></div>
+  main.innerHTML = `<header class="band hero" style="padding-bottom:18px"><div class="wrap"><div class="top"><div><h1>Comentários</h1><div class="mute">Pedidos dos diretores sobre títulos e sobre a DRE · faça o que foi pedido e marque como executado</div></div>
     <div class="seg3" role="group" aria-label="Situação" id="kFiltro"><button data-f="aberto" aria-pressed="true">Em aberto</button><button data-f="executado" aria-pressed="false">Executados</button><button data-f="" aria-pressed="false">Todos</button></div></div></div></header>
     <section class="band"><div class="wrap card"><div class="scroll"><table id="kTab"></table></div></div></section>`;
   async function render() {
@@ -91,11 +101,11 @@ export async function telaComentarios(main) {
     if (filtro) q = q.eq("status", filtro);
     const { data, error } = await q;
     if (error) { $("kTab").innerHTML = `<tbody><tr><td>${esc(error.message)}</td></tr></tbody>`; return; }
-    const MOD = { fluxo: "Fluxo de caixa", contas: "Contas a pagar", pagamentos: "Pagamentos do dia" };
-    $("kTab").innerHTML = (data || []).length ? `<thead><tr><th>Quando</th><th class="l">Quem</th><th class="l">Título</th><th class="l">Comentário</th><th class="l">Situação</th></tr></thead><tbody>` +
+    const MOD = { fluxo: "Fluxo de caixa", contas: "Contas a pagar", pagamentos: "Pagamentos do dia", dre: "DRE" };
+    $("kTab").innerHTML = (data || []).length ? `<thead><tr><th>Quando</th><th class="l">Quem</th><th class="l">Sobre</th><th class="l">Comentário</th><th class="l">Situação</th></tr></thead><tbody>` +
       data.map((c) => { const pode = ctx.perfil.admin || podeEditar(c.modulo, c.empresa) || podeVer("comentarios");
         return `<tr><td>${when(c.criado_em)}</td><td class="l">${esc(NOMES[c.criado_por] || "—")}<div class="mute" style="font-size:12px">${esc(MOD[c.modulo] || c.modulo)}</div></td>
-        <td class="wrapcell">${esc(short(c.empresa))} · ${esc(c.resumo || "")}${c.volpe_id ? `<div class="mute" style="font-size:12px">Volpe nº ${c.volpe_id}</div>` : ""}</td><td class="wrapcell"><b>${esc(c.texto)}</b></td>
+        <td class="wrapcell">${c.chave ? esc(c.resumo || "") : `${esc(short(c.empresa))} · ${esc(c.resumo || "")}`}${c.volpe_id ? `<div class="mute" style="font-size:12px">Volpe nº ${c.volpe_id}</div>` : ""}</td><td class="wrapcell"><b>${esc(c.texto)}</b></td>
         <td class="l">${c.status === "executado" ? `<span class="tag ok">executado</span><div class="mute" style="font-size:12px">${esc(NOMES[c.executado_por] || "")} · ${when(c.executado_em)}${c.resposta ? "<br>" + esc(c.resposta) : ""}</div>`
           : pode ? `<div class="cmtexec"><textarea placeholder="Observação (opcional)" data-resp="${c.id}" rows="2" maxlength="1000"></textarea><button type="button" data-exec="${c.id}">✔ Executado</button></div>` : '<span class="tag warn">em aberto</span>'}</td></tr>`; }).join("") + "</tbody>"
       : `<tbody><tr><td class="mute">Nenhum comentário ${filtro === "aberto" ? "em aberto" : filtro === "executado" ? "executado" : ""}.</td></tr></tbody>`;
