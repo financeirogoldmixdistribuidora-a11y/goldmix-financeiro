@@ -1,31 +1,31 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261214172940";
-import { $, esc, ymd } from "./util.js?v=20261214172940";
-import { telaPagamentos } from "./pagamentos.js?v=20261214172940";
-import { telaAdmin } from "./admin.js?v=20261214172940";
-import { telaFluxo } from "./fluxo.js?v=20261214172940";
-import { telaContas } from "./contas.js?v=20261214172940";
-import { telaSugestoes } from "./sugestoes.js?v=20261214172940";
-import { telaEndiv } from "./endiv.js?v=20261214172940";
-import { telaFechamento } from "./fechamento.js?v=20261214172940";
-import { telaDre } from "./dre.js?v=20261214172940";
-import { telaAtendimento } from "./atendimento.js?v=20261214172940";
-import { telaCobranca } from "./cobranca.js?v=20261214172940";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261214172940";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261214172940";
-import { abrirBusca } from "./busca.js?v=20261214172940";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261214172940";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261214172940";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261214172940";
-import { telaCredito, veCredito } from "./credito.js?v=20261214172940";
-import { telaManuais } from "./manuais.js?v=20261214172940";
-import { atualizarAlertas } from "./alertas.js?v=20261214172940";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261214172940";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261215092549";
+import { $, esc, ymd } from "./util.js?v=20261215092549";
+import { telaPagamentos } from "./pagamentos.js?v=20261215092549";
+import { telaAdmin } from "./admin.js?v=20261215092549";
+import { telaFluxo } from "./fluxo.js?v=20261215092549";
+import { telaContas } from "./contas.js?v=20261215092549";
+import { telaSugestoes } from "./sugestoes.js?v=20261215092549";
+import { telaEndiv } from "./endiv.js?v=20261215092549";
+import { telaFechamento } from "./fechamento.js?v=20261215092549";
+import { telaDre } from "./dre.js?v=20261215092549";
+import { telaAtendimento } from "./atendimento.js?v=20261215092549";
+import { telaCobranca } from "./cobranca.js?v=20261215092549";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261215092549";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261215092549";
+import { abrirBusca } from "./busca.js?v=20261215092549";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261215092549";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261215092549";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261215092549";
+import { telaCredito, veCredito } from "./credito.js?v=20261215092549";
+import { telaManuais } from "./manuais.js?v=20261215092549";
+import { atualizarAlertas } from "./alertas.js?v=20261215092549";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261215092549";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
 export const VER_COMO = (() => { try { const v = JSON.parse(sessionStorage.getItem("ver_como") || "null"); return v && /^[0-9a-f-]{36}$/.test(v.id) ? v : null; } catch { return null; } })();
-const LEITURA_OK = /\/rpc\/(nomes_usuarios|buscar_valor|manuais_visiveis|os_sugerir_conciliacao|cred_duplicadas)\b/; // funções que só leem
+const LEITURA_OK = /\/rpc\/(nomes_usuarios|buscar_valor|manuais_visiveis|os_sugerir_conciliacao|cred_duplicadas|boleto_motivo)\b/; // funções que só leem
 function fetchVerComo(url, init = {}) {
   const u = String(url), m = (init.method || "GET").toUpperCase();
   if (VER_COMO && ((u.includes("/rest/v1/") && !["GET", "HEAD"].includes(m) && !LEITURA_OK.test(u)) || u.includes("/functions/v1/")))

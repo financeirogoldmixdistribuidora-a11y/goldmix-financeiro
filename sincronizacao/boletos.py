@@ -22,7 +22,7 @@ MARCADOR = 'Boletos-Sistema'
 DIAS_BUSCA = 20          # só olha e-mails dos últimos 20 dias
 ESTADO = os.path.join(PASTA, '.boletos_vistos.json')   # e-mails já olhados que não tinham boleto (não baixa de novo)
 RELIDOS = os.path.join(PASTA, '.boletos_relidos.json')  # pendentes já relidos com esta versão do leitor
-VERSAO_LEITOR = 2
+VERSAO_LEITOR = 3
 # Senhas dos PDFs de fornecedores (início do CNPJ da Goldmix): Enel = 5 primeiros dígitos, Satisloh = 3 primeiros.
 # Para acrescentar outras sem mexer no código: BOLETO_SENHAS=senha1,senha2 no .env
 SENHAS_PDF = ['28917', '289']
@@ -145,12 +145,30 @@ def achar_beneficiario(texto):
                 return ' '.join(re.sub(r'(CNPJ|CPF)[^A-Za-z]*[\d./\-]+', '', linhas[i + 1], flags=re.I).split())[:120]
     return None
 
+def cnpj_valido(c):
+    if len(c) != 14 or len(set(c)) == 1: return False
+    def dv(base, pesos):
+        r = sum(int(a) * b for a, b in zip(base, pesos)) % 11
+        return '0' if r < 2 else str(11 - r)
+    p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    return dv(c[:12], p1) == c[12] and dv(c[:13], [6] + p1) == c[13]
+
+def achar_cnpjs(texto):
+    """Todos os CNPJs do boleto (pagador e beneficiário): formatados ou logo depois de 'CNPJ', com dígito conferido."""
+    achados = [re.sub(r'\D', '', m) for m in re.findall(r'\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}', texto)]
+    achados += re.findall(r'CNPJ[^\d]{0,12}(\d{14})(?!\d)', texto, flags=re.I)
+    vistos = []
+    for c in achados:
+        if cnpj_valido(c) and c not in vistos: vistos.append(c)
+    return vistos
+
 def ler_boleto(dados):
     """{'linha','tipo','valor','vencimento','banco','beneficiario','cnpj','eh_boleto'} a partir do PDF."""
     texto = texto_pdf(dados)
     linha = achar_linha(texto)
     out = {'eh_boleto': bool(linha) or parece_boleto(texto), 'linha': linha, 'tipo': None, 'valor': None, 'vencimento': None,
            'banco': None, 'beneficiario': achar_beneficiario(texto), 'cnpj': None, 'sem_texto': len(texto.strip()) < 30}
+    out['cnpjs'] = achar_cnpjs(texto)
     m = re.search(r'\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}', texto)   # só CNPJ formatado (evita pegar pedaço da linha digitável)
     if m: out['cnpj'] = re.sub(r'\D', '', m.group())
     if linha:
@@ -236,7 +254,7 @@ def rodar(E=None, registrar=print):
                 row = {'origem': origem, 'recebido_em': recebido, 'remetente': remetente, 'assunto': assunto, 'arquivo': caminho,
                        'arquivo_nome': nome[:200], 'linha': info.get('linha'), 'tipo': info.get('tipo'), 'linha_ok': linha_ok,
                        'valor': info.get('valor'), 'vencimento': info.get('vencimento'), 'banco': info.get('banco'),
-                       'beneficiario': info.get('beneficiario'), 'cnpj_benef': info.get('cnpj'), 'status': 'pendente', 'motivo': motivo}
+                       'beneficiario': info.get('beneficiario'), 'cnpj_benef': info.get('cnpj'), 'cnpjs': info.get('cnpjs') or None, 'status': 'pendente', 'motivo': motivo}
                 _req('POST', f'{URL}/rest/v1/boletos?on_conflict=origem', KEY, [row], extra={'Prefer': 'resolution=ignore-duplicates,return=minimal'})
                 novos += 1
             if achou:   # e-mail com boleto: marca como lido + marcador
@@ -265,7 +283,7 @@ def reler_pendentes(URL, KEY, registrar=print):
     """Relê os PDFs pendentes sem linha (ex.: com senha) quando o leitor melhora. Cada um só uma vez por versão."""
     try: feitos = json.load(open(RELIDOS))
     except Exception: feitos = {}
-    q = 'select=id,arquivo&status=eq.pendente&linha_ok=eq.false&arquivo=not.is.null&order=id.desc&limit=200'
+    q = 'select=id,arquivo,linha_ok&status=eq.pendente&or=(linha_ok.eq.false,cnpjs.is.null)&arquivo=not.is.null&order=id.desc&limit=200'
     rows = json.loads(_req('GET', f'{URL}/rest/v1/boletos?{q}', KEY).decode() or '[]')
     n = 0
     for r in [x for x in rows if feitos.get(str(x['id'])) != VERSAO_LEITOR][:30]:
@@ -274,6 +292,9 @@ def reler_pendentes(URL, KEY, registrar=print):
             info = ler_boleto(_req('GET', f'{URL}/storage/v1/object/boletos/{r["arquivo"]}', KEY))
         except Exception as ex:
             info = {'linha': None, 'erro': str(ex)}
+        if info.get('cnpjs') is not None:
+            _req('PATCH', f'{URL}/rest/v1/boletos?id=eq.{r["id"]}', KEY, {'cnpjs': info['cnpjs'] or []}, extra={'Prefer': 'return=minimal'})
+        if r.get('linha_ok') and not info.get('linha'): continue      # linha já digitada à mão: só completa os CNPJs
         if not info.get('linha'):
             if 'protegido' in str(info.get('erro', '')):
                 _req('PATCH', f'{URL}/rest/v1/boletos?id=eq.{r["id"]}', KEY, {'motivo': 'PDF protegido por senha (senha desconhecida)'}, extra={'Prefer': 'return=minimal'})

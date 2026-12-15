@@ -2,8 +2,10 @@
  * Goldmix Financeiro · Boletos no Google Drive (fase 2)
  *
  * Roda na conta do financeiro (script.google.com), a cada 15 minutos:
- *   - boleto ainda sem título    → "00 BOLETOS A IDENTIFICAR" (dentro da pasta mãe)
- *   - boleto ligado a um título  → "<unidade>/<ano do vencimento>", nome "AAAA-MM-DD - Fornecedor - Valor.pdf"
+ *   - pasta: "<unidade>/<AAAA CIDADE>/<AAAA.MM CIDADE>" do vencimento (unidade do título do Volpe ou do CNPJ do pagador)
+ *   - nome:  "AAAA.MM.DD - BOLETO - MOTIVO.pdf" (motivo = fornecedor + NF, ou o que for digitado no sistema)
+ *   - sem unidade identificada   → "00 BOLETOS A IDENTIFICAR" (dentro da pasta mãe)
+ *   - o mesmo PDF já arquivado na pasta (ex.: à mão) não é duplicado: adota o que existe e mantém o nome
  *   - boleto descartado          → "00 BOLETOS A IDENTIFICAR/Descartados" (nada é apagado)
  *
  * Instalação (uma vez):
@@ -48,26 +50,46 @@ function rodar() {
 
 function processar_(b, cache) {
   let destino = b.destino;
-  let pasta = pastaDestino_(destino, b.ano, cache);
-  if (!pasta) { destino = 'IDENT'; pasta = pastaDestino_('IDENT', b.ano, cache); }   // unidade sem pasta no Drive
-  const nome = b.nome;
+  let pasta = pastaDestino_(destino, b.ano, b.mes, cache);
+  if (!pasta) { destino = 'IDENT'; pasta = pastaDestino_('IDENT', b.ano, b.mes, cache); }   // unidade sem pasta no Drive
+  const comMes = destino !== 'IDENT' && destino !== 'DESC';
+  const mes = comMes ? b.ano + '.' + b.mes : null;
+  let nome = b.nome, manter = !!b.manter;
 
   let arq = null;
   if (b.drive_id) { try { arq = DriveApp.getFileById(b.drive_id); if (arq.isTrashed()) arq = null; } catch (e) { arq = null; } }
   if (!arq) {
-    if (destino === 'DESC') { ok_(b.id, null, null, 'DESC', nome); return; }   // descartado e o arquivo já não existe
+    if (destino === 'DESC') { ok_(b.id, null, null, 'DESC', nome, null, manter); return; }   // descartado e o arquivo já não existe
     const r = UrlFetchApp.fetch(cfg_().url + '/storage/v1/object/boletos/' + b.arquivo, { headers: cab_(), muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) throw new Error('não baixou o PDF (' + r.getResponseCode() + ')');
-    arq = pasta.createFile(r.getBlob().setName(nome).setContentType('application/pdf'));
+    const blob = r.getBlob();
+    const igual = jaArquivado_(pasta, nome, blob);            // o mesmo PDF já está na pasta (arquivado antes): não duplica
+    if (igual) { arq = igual; nome = igual.getName(); manter = true; }
+    else arq = pasta.createFile(blob.setName(nome).setContentType('application/pdf'));
   } else {
     arq.moveTo(pasta);
-    if (destino !== 'DESC') arq.setName(nome);
+    if (destino !== 'DESC' && !manter) arq.setName(nome);
+    nome = arq.getName();
   }
-  ok_(b.id, arq.getId(), arq.getUrl(), destino, destino === 'DESC' ? b.nome : nome);
+  ok_(b.id, arq.getId(), arq.getUrl(), destino, nome, mes, manter);
 }
 
-function pastaDestino_(destino, ano, cache) {
-  const chave = destino + '|' + ano;
+// procura na pasta um PDF com a mesma data no começo do nome e o mesmo conteúdo
+function jaArquivado_(pasta, nome, blob) {
+  const data = nome.slice(0, 10), bytes = blob.getBytes(), tam = bytes.length;
+  const md5 = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).join(',');
+  const it = pasta.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!f.getName().startsWith(data) || f.getSize() !== tam) continue;
+    if (Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, f.getBlob().getBytes()).join(',') === md5) return f;
+  }
+  return null;
+}
+
+// <unidade>/<AAAA CIDADE>/<AAAA.MM CIDADE> (segue o nome das pastas que já existem; cria se faltar)
+function pastaDestino_(destino, ano, mes, cache) {
+  const chave = destino + '|' + ano + '|' + mes;
   if (cache[chave]) return cache[chave];
   const mae = DriveApp.getFolderById(PASTA_MAE);
   let p = null;
@@ -79,7 +101,14 @@ function pastaDestino_(destino, ano, cache) {
     if (!u) return null;
     const unid = filha_(mae, n => (u.inicio && n.startsWith(u.inicio)) || sem_(n).includes(sem_(u.cidade)));
     if (!unid) return null;
-    p = filha_(unid, n => new RegExp('(^|\\D)' + ano + '(\\D|$)').test(n)) || unid.createFolder(ano + ' ' + u.cidade);
+    const ehAno = (n, a) => new RegExp('^\\s*' + a + '(?![.\\-_/]?\\d)').test(n);
+    let pAno = filha_(unid, n => ehAno(n, ano));
+    if (!pAno) {
+      const modelo = filha_(unid, n => /^\s*\d{4}(?![.\-_/]?\d)/.test(n));          // ex.: "2026 FORTALEZA" → "2027 FORTALEZA"
+      pAno = unid.createFolder(modelo ? modelo.getName().replace(/\d{4}/, ano) : ano + ' ' + u.cidade);
+    }
+    const ehMes = n => new RegExp('^\\s*' + ano + '[.\\-_/ ]?' + mes + '(\\D|$)').test(n);
+    p = filha_(pAno, ehMes) || pAno.createFolder(pAno.getName().replace(ano, ano + '.' + mes));   // "2026 FORTALEZA" → "2026.12 FORTALEZA"
   }
   return (cache[chave] = p);
 }
@@ -89,10 +118,10 @@ function filha_(pasta, teste) {
   while (it.hasNext()) { const f = it.next(); if (teste(f.getName())) return f; }
   return null;
 }
-const sem_ = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+const sem_ = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 
-function ok_(id, driveId, url, destino, nome) {
-  rpc_('boleto_drive_ok', { p_id: id, p_drive_id: driveId, p_url: url, p_destino: destino, p_nome: nome });
+function ok_(id, driveId, url, destino, nome, mes, manter) {
+  rpc_('boleto_drive_ok', { p_id: id, p_drive_id: driveId, p_url: url, p_destino: destino, p_nome: nome, p_mes: mes, p_manter: !!manter });
 }
 
 function cfg_() {

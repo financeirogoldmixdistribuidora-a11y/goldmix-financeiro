@@ -1,7 +1,7 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261214172940";
-import { CARD } from "./config.js?v=20261214172940";
-import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261214172940";
-import { botaoCmt } from "./comentarios.js?v=20261214172940";
+import { sb, empresasVisiveis } from "./app.js?v=20261215092549";
+import { CARD } from "./config.js?v=20261215092549";
+import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261215092549";
+import { botaoCmt } from "./comentarios.js?v=20261215092549";
 
 /* Contas a pagar — como a página do BI: filtros de ano, mês e status (pendente / pago / todos).
    Pendentes vêm de titulos_pagar (valor original, sem juros de prorrogação);
