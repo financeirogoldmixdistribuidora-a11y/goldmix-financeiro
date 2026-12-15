@@ -1,7 +1,7 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261215130630";
-import { CARD } from "./config.js?v=20261215130630";
-import { $, esc, fmt, brl, ymd, dmy, short, refAgrupada, ehIntercompany } from "./util.js?v=20261215130630";
-import { regraDre, foraDaDre, unidadeCC } from "./dre.js?v=20261215130630";
+import { sb, empresasVisiveis } from "./app.js?v=20261215130650";
+import { CARD } from "./config.js?v=20261215130650";
+import { $, esc, fmt, brl, ymd, dmy, short, refAgrupada, ehIntercompany } from "./util.js?v=20261215130650";
+import { regraDre, foraDaDre, unidadeCC } from "./dre.js?v=20261215130650";
 
 /* Fechamento — como terminou o mês, trimestre, semestre ou ano (mesma lógica da página FECHAM MES do BI Alfa).
    Vendas = VW_CMV sem transferência entre unidades. Compromissos = valor pago (rateado) pela DATA DE PAGAMENTO,
