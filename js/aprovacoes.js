@@ -1,12 +1,12 @@
 // Ao abrir o sistema: janela com as solicitações (OS) esperando a aprovação desta pessoa, dentro da alçada dela.
 // Aparece uma vez por sessão (e de novo se chegarem pendências novas). As regras de verdade ficam no banco (SQL 40).
-import { sb, ctx, VER_COMO } from "./app.js?v=20261215151106";
-import { esc, brl, when } from "./util.js?v=20261215151106";
-import { podeAprovarOS, TIPO } from "./os.js?v=20261215151106";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261215154539";
+import { esc, brl, when } from "./util.js?v=20261215154539";
+import { podeAprovarOS, TIPO } from "./os.js?v=20261215154539";
 
 let NOMES = {}, LOCS = {};
 
-async function pendentesParaMim() {
+export async function pendentesParaMim() {
   const { data } = await sb.from("os").select("id,tipo,local,empresa,solicitante,descricao,valor,status,aprovacao,aprov1_por,aprov1_em,criado_em,dados")
     .eq("status", "pendente").eq("aprovacao", "pendente").in("tipo", ["compra", "pagamento", "cartao"]).order("criado_em");
   return (data || []).map((o) => ({ ...o, valor: o.valor == null ? 0 : +o.valor })).filter(podeAprovarOS);
