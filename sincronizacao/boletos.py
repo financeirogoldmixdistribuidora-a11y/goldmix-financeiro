@@ -95,15 +95,7 @@ def _senhas():
     return [''] + extra + [x for x in SENHAS_PDF if x not in extra]
 
 def texto_pdf(dados):
-    from pypdf import PdfReader
-    r = PdfReader(io.BytesIO(dados))
-    if r.is_encrypted:
-        aberto = False
-        for senha in _senhas():
-            try:
-                if r.decrypt(senha): aberto = True; break
-            except Exception: pass
-        if not aberto: raise ValueError('PDF protegido por senha')
+    r = abrir_pdf(dados)
     return '\n'.join((p.extract_text() or '') for p in r.pages[:6])
 
 def achar_linha(texto):
@@ -119,6 +111,59 @@ def achar_linha(texto):
             for i in range(0, max(0, len(d) - n) + 1):
                 if linha_valida(d[i:i + n]): return d[i:i + n]
     return None
+
+def achar_linhas(texto):
+    """Todas as linhas digitáveis válidas e diferentes do texto (carnê / várias parcelas)."""
+    achadas = []
+    def junta(d):
+        for n in (47, 48):
+            i = 0
+            while i <= len(d) - n:
+                if linha_valida(d[i:i + n]):
+                    if d[i:i + n] not in achadas: achadas.append(d[i:i + n])
+                    i += n
+                else: i += 1
+    for linha in texto.splitlines(): junta(re.sub(r'\D', '', linha))
+    for m in RE_TRECHO.finditer(texto.replace('\n', ' ')): junta(re.sub(r'\D', '', m.group()))
+    return achadas
+
+def abrir_pdf(dados):
+    from pypdf import PdfReader
+    r = PdfReader(io.BytesIO(dados))
+    if r.is_encrypted:
+        aberto = False
+        for senha in _senhas():
+            try:
+                if r.decrypt(senha): aberto = True; break
+            except Exception: pass
+        if not aberto: raise ValueError('PDF protegido por senha')
+    return r
+
+def separar_parcelas(dados):
+    """PDF com várias parcelas (linhas digitáveis diferentes) → [(pdf_da_parcela, linha)], uma por parcela.
+    Página com uma parcela vira um PDF só dela; página com várias (carnê) é usada por cada uma.
+    PDF com uma parcela só (ou que não abre) → [(dados, None)]: segue como sempre."""
+    try:
+        from pypdf import PdfWriter
+        r = abrir_pdf(dados)
+        paginas = []
+        for k, pg in enumerate(r.pages[:24]):
+            paginas.append((k, achar_linhas(pg.extract_text() or '')))
+        todas = []
+        for _, ls in paginas:
+            for l in ls:
+                if l not in todas: todas.append(l)
+        if len(todas) <= 1: return [(dados, None)]
+        saida, usadas = [], set()
+        for k, ls in paginas:
+            if not ls: continue
+            w = PdfWriter(); w.add_page(r.pages[k]); buf = io.BytesIO(); w.write(buf)
+            for l in ls:
+                if l in usadas: continue
+                usadas.add(l); saida.append((buf.getvalue(), l))
+        return saida or [(dados, None)]
+    except Exception:
+        return [(dados, None)]
 
 def parece_boleto(texto):
     t = texto.lower()
@@ -162,10 +207,10 @@ def achar_cnpjs(texto):
         if cnpj_valido(c) and c not in vistos: vistos.append(c)
     return vistos
 
-def ler_boleto(dados):
+def ler_boleto(dados, linha=None):
     """{'linha','tipo','valor','vencimento','banco','beneficiario','cnpj','eh_boleto'} a partir do PDF."""
     texto = texto_pdf(dados)
-    linha = achar_linha(texto)
+    linha = linha or achar_linha(texto)
     out = {'eh_boleto': bool(linha) or parece_boleto(texto), 'linha': linha, 'tipo': None, 'valor': None, 'vencimento': None,
            'banco': None, 'beneficiario': achar_beneficiario(texto), 'cnpj': None, 'sem_texto': len(texto.strip()) < 30}
     out['cnpjs'] = achar_cnpjs(texto)
@@ -197,16 +242,47 @@ def _decod(v):
     except Exception: return v or ''
 
 
+def _contas(E):
+    """Caixas de e-mail lidas: GMAIL_USUARIO/GMAIL_SENHA_APP e, se houver, _2, _3… (GMAIL_IMAP_n troca o servidor)."""
+    contas = []
+    for suf in [''] + [f'_{n}' for n in range(2, 6)]:
+        u = (E.get('GMAIL_USUARIO' + suf) or '').strip()
+        p = (E.get('GMAIL_SENHA_APP' + suf) or '').replace(' ', '').strip()
+        if u and p: contas.append(((E.get('GMAIL_IMAP' + suf) or 'imap.gmail.com').strip(), u, p))
+    return contas
+
+
 def rodar(E=None, registrar=print):
-    """Processa a caixa de entrada. Devolve uma frase de resumo (ou None se não há nada configurado)."""
+    """Processa as caixas de entrada. Devolve uma frase de resumo (ou None se não há nada configurado)."""
     E = E or _env()
-    usuario, senha = (E.get('GMAIL_USUARIO') or '').strip(), (E.get('GMAIL_SENHA_APP') or '').replace(' ', '').strip()
-    if not usuario or not senha: return None
+    contas = _contas(E)
+    if not contas: return None
     URL, KEY = E['SUPABASE_URL'].strip(), E['SUPABASE_SERVICE_KEY'].strip()
     try: vistos = set(json.load(open(ESTADO)))
     except Exception: vistos = set()
+    novos = lidos = 0
+    try:
+        for host, usuario, senha in contas:
+            try:
+                n, l = _caixa(host, usuario, senha, URL, KEY, vistos, registrar)
+                novos += n; lidos += l
+            except Exception as ex:
+                registrar(f'boletos: e-mail {usuario} falhou ({ex})')
+    finally:
+        try: json.dump(sorted(vistos)[-5000:], open(ESTADO, 'w'))
+        except Exception: pass
+    relidos = 0
+    try: relidos = reler_pendentes(URL, KEY, registrar)
+    except Exception as ex: registrar(f'boletos: reler pendentes falhou ({ex})')
+    ligados = 0
+    try: ligados = int(_req('POST', f'{URL}/rest/v1/rpc/boletos_casar', KEY, {}).decode() or 0)   # também liga boletos antigos a títulos lançados depois
+    except Exception as ex: registrar(f'boletos: casar falhou ({ex})')
+    if novos or ligados or relidos: return f'boletos: {novos} lido(s) de {lidos} e-mail(s), {relidos} relido(s), {ligados} ligado(s) a títulos'
+    return None
 
-    im = imaplib.IMAP4_SSL('imap.gmail.com', 993, timeout=60)
+
+def _caixa(host, usuario, senha, URL, KEY, vistos, registrar):
+    im = imaplib.IMAP4_SSL(host, 993, timeout=60)
     novos = lidos = 0
     try:
         im.login(usuario, senha)
@@ -219,7 +295,7 @@ def rodar(E=None, registrar=print):
             typ, msgd = im.uid('fetch', uid, '(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])')
             mid = ''
             if typ == 'OK' and msgd and msgd[0]: mid = email.message_from_bytes(msgd[0][1]).get('Message-ID', '') or ''
-            chave_msg = (mid or uid_s).strip()
+            chave_msg = (mid or f'{usuario}:{uid_s}').strip()
             if chave_msg in vistos: continue
             typ, msgd = im.uid('fetch', uid, '(BODY.PEEK[])')   # PEEK: não marca como lido
             if typ != 'OK' or not msgd or not msgd[0]: continue
@@ -237,27 +313,31 @@ def rodar(E=None, registrar=print):
             try: recebido = parsedate_to_datetime(msg.get('Date')).isoformat()
             except Exception: recebido = datetime.datetime.now(datetime.timezone.utc).isoformat()
             achou = False
-            for i, (nome, dados) in enumerate(pdfs):
-                try: info = ler_boleto(dados)
-                except Exception as ex: info = {'eh_boleto': True, 'linha': None, 'erro': str(ex)}
-                if not info.get('eh_boleto'): continue
-                achou = True
-                origem = hashlib.sha1(f'{chave_msg}|{i}|{nome}'.encode()).hexdigest()
-                caminho = f"{recebido[:7].replace('-', '/')}/{origem[:16]}.pdf"
-                try:
-                    _req('POST', f'{URL}/storage/v1/object/boletos/{caminho}', KEY, dados, 'application/pdf', {'x-upsert': 'true'})
-                except Exception as ex:
-                    registrar(f'boletos: falhou ao guardar PDF ({ex})'); caminho = None
-                linha_ok = bool(info.get('linha'))
-                motivo = None if linha_ok else ('PDF protegido por senha (senha desconhecida)' if 'protegido' in str(info.get('erro', '')) else
-                                                'PDF escaneado (imagem): digite a linha' if info.get('sem_texto') else 'Não encontrei a linha digitável neste PDF')
-                row = {'origem': origem, 'recebido_em': recebido, 'remetente': remetente, 'assunto': assunto, 'arquivo': caminho,
-                       'arquivo_nome': nome[:200], 'linha': info.get('linha'), 'tipo': info.get('tipo'), 'linha_ok': linha_ok,
-                       'valor': info.get('valor'), 'vencimento': info.get('vencimento'), 'banco': info.get('banco'),
-                       'beneficiario': info.get('beneficiario'), 'cnpj_benef': info.get('cnpj'), 'cnpjs': info.get('cnpjs') or None, 'status': 'pendente', 'motivo': motivo}
-                _req('POST', f'{URL}/rest/v1/boletos?on_conflict=origem', KEY, [row], extra={'Prefer': 'resolution=ignore-duplicates,return=minimal'})
-                novos += 1
-            if achou:   # e-mail com boleto: marca como lido + marcador
+            for i, (nome, dados_pdf) in enumerate(pdfs):
+                partes = separar_parcelas(dados_pdf)        # boleto parcelado num PDF só → um por parcela
+                for k, (dados, linha_p) in enumerate(partes):
+                    try: info = ler_boleto(dados, linha_p)
+                    except Exception as ex: info = {'eh_boleto': True, 'linha': None, 'erro': str(ex)}
+                    if not info.get('eh_boleto'): continue
+                    achou = True
+                    origem = hashlib.sha1((f'{chave_msg}|{i}|{nome}' + (f'|p{k}' if len(partes) > 1 else '')).encode()).hexdigest()
+                    caminho = f"{recebido[:7].replace('-', '/')}/{origem[:16]}.pdf"
+                    try:
+                        _req('POST', f'{URL}/storage/v1/object/boletos/{caminho}', KEY, dados, 'application/pdf', {'x-upsert': 'true'})
+                    except Exception as ex:
+                        registrar(f'boletos: falhou ao guardar PDF ({ex})'); caminho = None
+                    linha_ok = bool(info.get('linha'))
+                    motivo = None if linha_ok else ('PDF protegido por senha (senha desconhecida)' if 'protegido' in str(info.get('erro', '')) else
+                                                    'PDF escaneado (imagem): digite a linha' if info.get('sem_texto') else 'Não encontrei a linha digitável neste PDF')
+                    nome_p = nome if len(partes) == 1 else f'{nome} (parcela {k + 1} de {len(partes)})'
+                    row = {'origem': origem, 'recebido_em': recebido, 'remetente': remetente, 'assunto': assunto, 'arquivo': caminho,
+                           'arquivo_nome': nome_p[:200], 'linha': info.get('linha'), 'tipo': info.get('tipo'), 'linha_ok': linha_ok,
+                           'valor': info.get('valor'), 'vencimento': info.get('vencimento'), 'banco': info.get('banco'),
+                           'beneficiario': info.get('beneficiario'), 'cnpj_benef': info.get('cnpj'), 'cnpjs': info.get('cnpjs') or None,
+                           'status': 'pendente', 'motivo': motivo}
+                    _req('POST', f'{URL}/rest/v1/boletos?on_conflict=origem', KEY, [row], extra={'Prefer': 'resolution=ignore-duplicates,return=minimal'})
+                    novos += 1
+            if achou:   # e-mail com boleto: marca como lido + marcador (marcador só existe no Gmail)
                 im.uid('store', uid, '+FLAGS', '(\\Seen)')
                 try: im.uid('store', uid, '+X-GM-LABELS', f'("{MARCADOR}")')
                 except Exception: pass
@@ -267,16 +347,7 @@ def rodar(E=None, registrar=print):
     finally:
         try: im.logout()
         except Exception: pass
-        try: json.dump(sorted(vistos)[-3000:], open(ESTADO, 'w'))
-        except Exception: pass
-    relidos = 0
-    try: relidos = reler_pendentes(URL, KEY, registrar)
-    except Exception as ex: registrar(f'boletos: reler pendentes falhou ({ex})')
-    ligados = 0
-    try: ligados = int(_req('POST', f'{URL}/rest/v1/rpc/boletos_casar', KEY, {}).decode() or 0)   # também liga boletos antigos a títulos lançados depois
-    except Exception as ex: registrar(f'boletos: casar falhou ({ex})')
-    if novos or ligados or relidos: return f'boletos: {novos} lido(s) de {lidos} e-mail(s), {relidos} relido(s), {ligados} ligado(s) a títulos'
-    return None
+    return novos, lidos
 
 
 def reler_pendentes(URL, KEY, registrar=print):
