@@ -16,6 +16,8 @@ Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 try: import boletos   # leitura dos boletos do e-mail (opcional: só roda com GMAIL_* no .env)
 except Exception: boletos = None
+try: import cobranca_email   # lembretes de cobrança por e-mail (Contas a receber)
+except Exception: cobranca_email = None
 from dotenv import dotenv_values
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
@@ -414,7 +416,7 @@ def coleta_receber_clientes():
                     'uf': cl(r['uf']), 'endereco': cl(r['endereco']), 'bairro': cl(r['bairro']), 'cep': cl(r['cep']), 'fone': cl(r['fone']),
                     'fone_cob': cl(r['fone_cob']), 'email': cl(r['email']), 'contato_cob': cl(r['contato_cob']), 'limite': round(float(r['limite'] or 0), 2),
                     'forma_cod': r['forma_cod'], 'forma': cl(r['forma']), 'tabela': (cl(r['tabela_cod']) + ' – ' + cl(r['tabela'])) if cl(r['tabela']) and cl(r['tabela_cod']) else cl(r['tabela']),
-                    'bloqueado': bool(r['bloq']), 'motivo_bloqueio': cl(r['motivo']), 'vendedor_ext': cl(r['vend_ext']), 'nao_envia_cobranca': bool(r['nao_envia'])})
+                    'bloqueado': bool(r['bloq']), 'motivo_bloqueio': cl(r['motivo']), 'grupo': r.get('grupo'), 'vendedor_ext': cl(r['vend_ext']), 'nao_envia_cobranca': bool(r['nao_envia'])})
     return out
 
 def coleta_receber_parcob():
@@ -529,6 +531,7 @@ def continuo():
     while True:
         rodar_boletos()
         processar_pedidos()
+        if cobranca_email: cobranca_email.rodar(api, registrar_local, E)
         n = datetime.datetime.now()
         if n.weekday() in DIAS and NOITE[0] <= n.hour < NOITE[1]:  # carga diária pesada, uma vez por dia
             st = carregar_estado()

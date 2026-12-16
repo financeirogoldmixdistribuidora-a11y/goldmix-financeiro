@@ -55,9 +55,10 @@ export function barrasI25(codigo) {
 }
 
 // mensagem de cobrança para o WhatsApp (o texto do Lucas, para um ou vários títulos)
-export function mensagem({ remetente, cliente, titulos, hoje, comLinha }) {
+export function mensagem({ remetente, cliente, titulos, hoje, comLinha, nomeCliente }) {
   const atrasados = titulos.filter((t) => situacao(t, hoje) === "atrasado"), varios = titulos.length > 1;
-  const bloco = (t) => [`*Unidade:* ${UNID[t.loja] || t.loja}`, `*Referência:* ${t.referencia || "-"}`, `*Número:* ${t.nrodoc || "-"}`,
+  const grupo = new Set(titulos.map((t) => t.cliente)).size > 1;   // grupo econômico: diz de qual loja é cada título
+  const bloco = (t) => [...(grupo ? [`*Cliente:* ${nomeCliente ? nomeCliente(t.cliente) : t.cliente} (cód. ${t.cliente})`] : []), `*Unidade:* ${UNID[t.loja] || t.loja}`, `*Referência:* ${t.referencia || "-"}`, `*Número:* ${t.nrodoc || "-"}`,
     `*Vencimento:* ${dmy(t.vencimento)}`, `*Valor:* ${brl(t.valor)}`, ...(comLinha && t.linha ? [`*Linha digitável:* ${linhaFmt(t.linha)}`] : [])].join("\n");
   const corpo = titulos.map(bloco).join("\n\n") + (varios ? `\n\n*Total:* ${brl(titulos.reduce((a, t) => a + +t.valor, 0))}` : "");
   const ola = `${remetente ? `*${remetente}*\n\n` : ""}Olá, ${cliente}!\nTudo certo?\n\n`;

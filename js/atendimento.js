@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261216160902";
-import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261216160902";
+import { sb, empresasVisiveis } from "./app.js?v=20261216164538";
+import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261216164538";
 
 /* Atendimento do laboratório — acompanha o andamento dos pedidos para informar às óticas
    (mesmas regras da página ATENDIMENTO do BI Alfa). Clique no pedido para abrir a ficha e copiar/baixar como imagem. */
