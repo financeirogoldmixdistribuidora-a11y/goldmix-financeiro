@@ -1,7 +1,7 @@
 // Manuais do sistema: cada pessoa vê só os manuais do cargo dela (regra no banco, SQL 31) e o PDF abre aqui dentro.
 // A administradora envia ou troca o PDF de cada manual nesta mesma página.
-import { sb, ctx, VER_COMO } from "./app.js?v=20261216170903";
-import { $, esc, dmy } from "./util.js?v=20261216170903";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261216172658";
+import { $, esc, dmy } from "./util.js?v=20261216172658";
 
 const PASTA = "manuais";
 

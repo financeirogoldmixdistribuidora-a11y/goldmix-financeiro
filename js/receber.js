@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216170903";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216170903";
-import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216170903";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216172658";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216172658";
+import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216172658";
 
 /* Contas a receber · Cobrança — substitui o sistema de cobrança do Lucas Sousa.
    Dados do Volpe (receber_titulos, receber_clientes, receber_parcob) + histórico de cobrança feito aqui (receber_contatos).
@@ -173,17 +173,17 @@ export async function telaReceber(main) {
     ${podeExportar() ? '<button type="button" id="rExp" data-exp>Exportar planilha</button>' : ""}
   </div>
   <div class="msg" id="rMsg"></div>
-  <div class="scroll" style="margin-top:10px"><table id="rTab"><thead><tr><th class="l">Unidade</th><th class="l">Cliente</th><th class="l">Número</th><th class="l">Referência</th><th>Vencimento</th>${sub === "pago" ? "<th>Pagamento</th><th>Valor pago</th>" : "<th>Dias</th>"}<th>Valor</th>${sub !== "pago" ? '<th class="l">Último contato</th><th></th>' : ""}</tr></thead><tbody>${
+  <div class="scroll" style="margin-top:10px"><table id="rTab"><thead><tr><th class="l">Unidade</th><th class="l">Cliente</th><th class="l">Número</th><th class="l">Referência</th><th>Vencimento</th>${sub === "pago" ? "<th>Pagamento</th><th>Valor pago</th>" : "<th>Dias</th>"}<th>Valor</th>${sub !== "pago" ? "<th></th>" : ""}</tr></thead><tbody>${
       L.slice(0, lim).map((t) => {
         const d = diasEntre(t.vencimento, hoje), k = sub !== "pago" ? ultimoContato(t.cliente) : null;
-        return `<tr><td class="l">${esc(UNID[t.loja] || t.loja)}</td><td class="l"><button class="link" data-cli="${t.cliente}">${esc(nomeCli(t.cliente))}</button><div class="mute">Cód. ${t.cliente}${tagGrupo(t.cliente)}${sub !== "pago" ? tagVoucher(t.cliente) : ""}</div></td><td class="l">${esc(t.nrodoc || "")}</td><td class="l wrapcell" style="max-width:320px">${esc(t.referencia || "")}</td><td>${dmy(t.vencimento)}</td>${
+        return `<tr><td class="l">${esc(UNID[t.loja] || t.loja)}</td><td class="l" style="white-space:normal;min-width:170px;max-width:260px"><button class="link" style="text-align:left" data-cli="${t.cliente}">${esc(nomeCli(t.cliente))}</button><div class="mute" style="font-size:13px">Cód. ${t.cliente}${tagGrupo(t.cliente)}${sub !== "pago" ? tagVoucher(t.cliente) : ""}${k ? `<div style="font-size:12px">Último contato: ${dmy(k.em.slice(0, 10))} · ${esc(k.tipo === "previsao" ? "previsão " + dmy(k.previsao) : k.tipo)}</div>` : ""}</div></td><td class="l">${esc(t.nrodoc || "")}</td><td class="l wrapcell" style="max-width:240px;min-width:150px;font-size:13px">${esc(t.referencia || "")}</td><td>${dmy(t.vencimento)}</td>${
           sub === "pago" ? `<td>${dmy(t.pagamento)}</td><td>${fmt(t.valor_pago)}${juros(t) ? `<div class="mute">+${fmt(juros(t))} juros</div>` : ""}</td>` : `<td>${sub === "atrasado" ? `<span class="tag ${d > 30 ? "hot" : "warn"}">${d} d</span>` : d === 0 ? "hoje" : `em ${-d} d`}</td>`
-        }<td>${fmt(t.valor)}</td>${sub !== "pago" ? `<td class="l mute" style="font-size:13px">${k ? `${dmy(k.em.slice(0, 10))} · ${esc(k.tipo === "previsao" ? "previsão " + dmy(k.previsao) : k.tipo)}` : "–"}</td><td style="white-space:nowrap">
-          <button type="button" data-cob="${t.id}" title="Mensagem de cobrança para o WhatsApp">💬 Cobrar</button>
-          ${t.linha ? `<button type="button" data-lin="${t.id}" title="Copiar a linha digitável">📋 Linha</button>` : ""}
-          ${t.codbarras ? `<button type="button" data-pdf="${t.id}" title="Baixar o boleto em PDF">📄 Boleto</button>` : ""}</td>` : ""}</tr>`;
+        }<td>${fmt(t.valor)}</td>${sub !== "pago" ? `<td style="white-space:nowrap">
+          <button type="button" data-cob="${t.id}" title="Mensagem de cobrança para o WhatsApp" aria-label="Cobrar">💬</button>
+          ${t.linha ? `<button type="button" data-lin="${t.id}" title="Copiar a linha digitável" aria-label="Copiar linha digitável">📋</button>` : ""}
+          ${t.codbarras ? `<button type="button" data-pdf="${t.id}" title="Baixar o boleto em PDF" aria-label="Boleto em PDF">📄</button>` : ""}</td>` : ""}</tr>`;
       }).join("") || `<tr><td colspan="10" class="mute">Nenhum título.</td></tr>`}</tbody>
-  ${L.length ? `<tfoot><tr><td colspan="${sub === "pago" ? 6 : 6}" class="l">${L.length} títulos${L.length > lim ? ` (mostrando ${lim})` : ""}</td><td>${sub === "pago" ? fmt(L.reduce((a, t) => a + (+t.valor_pago || 0), 0)) : ""}</td><td>${fmt(L.reduce((a, t) => a + +t.valor, 0))}</td>${sub !== "pago" ? "<td></td><td></td>" : ""}</tr></tfoot>` : ""}</table></div>
+  ${L.length ? `<tfoot><tr><td colspan="6" class="l">${L.length} títulos${L.length > lim ? ` (mostrando ${lim})` : ""}</td><td>${sub === "pago" ? fmt(L.reduce((a, t) => a + (+t.valor_pago || 0), 0)) : ""}</td><td>${fmt(L.reduce((a, t) => a + +t.valor, 0))}</td>${sub !== "pago" ? "<td></td>" : ""}</tr></tfoot>` : ""}</table></div>
 </div>`;
   }
 
