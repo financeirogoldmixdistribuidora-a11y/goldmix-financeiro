@@ -1,9 +1,9 @@
 // Prestação de Contas (o "caderninho" do gerente): Cofre / caixa interno, Troco e Despesas de cada loja.
 // Sangria confirmada entra sozinha no cofre; suprimento confirmado sai sozinho do troco; despesas com foto do recibo;
 // o Lucas define o segmento e marca lançado no Volpe; depósito no banco pedido pelo financeiro. SQL 21.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261215175243";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261215175243";
-import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261215175243";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261216115100";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261216115100";
+import { calculadora, pedirValor, limpaErro } from "./caixa.js?v=20261216115100";
 
 const CONTA = { cofre: "Cofre (caixa interno)", troco: "Troco", despesas: "Despesas" };
 const NAT = { sangria: "Sangria", suprimento: "Suprimento", transferencia: "Transferência", despesa: "Despesa", deposito: "Depósito no banco", ajuste: "Ajuste" };
@@ -37,10 +37,11 @@ export async function telaPrestacao(main) {
 
   const empresaDe = (c) => (LOC.find((l) => l.codigo === c) || {}).empresa;
   const souGerente = (c) => ctx.papeis.some((p) => p.papel === "gerente" && p.local === c);
-  const edita = (c) => !VER_COMO && (ctx.perfil.admin || souGerente(c) || podeEditar("prestacao", empresaDe(c)));
+  // no "Ver como" os botões aparecem como a pessoa vê, mas desativados (nada é gravado nesse modo)
+  const edita = (c) => (ctx.perfil.admin || souGerente(c) || podeEditar("prestacao", empresaDe(c)));
   // papel "Lança despesas": só lança despesas e vê as próprias; não vê saldos nem os outros lançamentos
   const soDesp = (c) => !(ctx.perfil.admin || souGerente(c) || podeVer("prestacao", empresaDe(c))) && ctx.papeis.some((p) => p.papel === "despesas" && p.local === c);
-  const fin = (c) => !VER_COMO && (ctx.perfil.admin || podeEditar("prestacao", empresaDe(c)));
+  const fin = (c) => (ctx.perfil.admin || podeEditar("prestacao", empresaDe(c)));
   const nome = (id) => NOMES[id] || "–";
   const locNome = (c) => (LOC.find((l) => l.codigo === c) || { nome: c }).nome;
   const saldo = (conta) => MV.filter((m) => m.conta === conta && m.status === "ativo").reduce((s, m) => s + (m.sentido === "entrada" ? +m.valor : -m.valor), 0);
@@ -83,7 +84,7 @@ export async function telaPrestacao(main) {
     $("pcCont").closest(".card").style.display = sd ? "none" : "";
     $("pcSub").textContent = sd ? "Lance as despesas da loja com a foto do recibo. O financeiro confere e lança no Volpe." : "Cofre (caixa interno), troco e despesas da loja. Sangrias confirmadas entram sozinhas no cofre.";
     if (sd) { // só lança despesas: sem saldos, sem avisos, só as próprias despesas
-      $("pcBtns").innerHTML = VER_COMO ? "" : `<button class="pri" data-a="despesa">+ Despesa</button>`;
+      $("pcBtns").innerHTML = `<button class="pri" data-a="despesa">+ Despesa</button>`;
       const h = new Date(), m0 = ymd(new Date(h.getFullYear(), h.getMonth(), 1)), doMes = MV.filter((m) => m.status === "ativo" && m.data >= m0);
       $("pcKpis").innerHTML = `<div class="card kpi"><div class="mute">Despesas que você lançou no mês</div><div class="num">${brl(doMes.reduce((a, m) => a + +m.valor, 0))}</div><div class="mute">${doMes.length} lançamento(s)</div></div><div class="card kpi"><div class="mute">Aguardando o financeiro lançar no Volpe</div><div class="num">${MV.filter((m) => m.status === "ativo" && !m.volpe_em).length}</div><div class="mute">das suas despesas</div></div>`;
       $("pcAvisos").innerHTML = "";
@@ -113,11 +114,12 @@ export async function telaPrestacao(main) {
           <td class="${m.sentido === "saida" ? "neg" : "pos"}"><b>${m.sentido === "saida" ? "−" : "+"}${fmt(+m.valor)}</b></td>
           <td class="l">${m.anexo ? `<button class="link" data-anx="${esc(m.anexo)}">📷 ver</button>` : ""}</td>
           <td class="l">${vol ? (m.volpe_em ? `<span class="tag ok" title="${esc(nome(m.volpe_por))} · ${when(m.volpe_em)}">✔ lançado</span>${f ? ` <button class="link" data-desf="${m.id}">desfazer</button>` : ""}` : f ? `<button data-volpe="${m.id}">Lançar…</button>` : '<span class="tag warn">a lançar</span>') : ""}</td>
-          <td>${!c && !m.volpe_em && ((e && (m.natureza === "despesa" || m.natureza === "transferencia" || f)) || (sd && !VER_COMO && m.natureza === "despesa" && m.criado_por === ctx.user.id)) ? `<button class="link" data-canc="${m.id}">cancelar</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="10" class="l mute">Nenhum lançamento no período.</td></tr>`}</tbody>`;
+          <td>${!c && !m.volpe_em && ((e && (m.natureza === "despesa" || m.natureza === "transferencia" || f)) || (sd && m.natureza === "despesa" && m.criado_por === ctx.user.id)) ? `<button class="link" data-canc="${m.id}">cancelar</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="10" class="l mute">Nenhum lançamento no período.</td></tr>`}</tbody>`;
     const ent = arr.filter((m) => m.status === "ativo" && m.sentido === "entrada").reduce((a, m) => a + +m.valor, 0), sai = arr.filter((m) => m.status === "ativo" && m.sentido === "saida").reduce((a, m) => a + +m.valor, 0);
     $("pcInfo").textContent = `${arr.length} lançamento(s) · entradas ${brl(ent)} · saídas ${brl(sai)}`;
     ULT = arr;
     $("pcCont").innerHTML = CONT.length ? `<thead><tr><th class="l">Quando</th><th class="l">Quem</th><th class="l">Conta</th><th>Contado</th><th>No sistema</th><th>Diferença</th><th class="l">Obs.</th></tr></thead><tbody>${CONT.map((c) => { const d = Math.round((c.total - c.saldo_sistema) * 100) / 100; return `<tr><td class="l">${when(c.criado_em)}</td><td class="l">${esc(nome(c.criado_por))}</td><td class="l">${CONTA[c.conta]}</td><td>${fmt(+c.total)}</td><td>${fmt(+c.saldo_sistema)}</td><td class="${d ? "neg" : "pos"}"><b>${d === 0 ? "✓ bate" : (d > 0 ? "+" : "−") + fmt(Math.abs(d))}</b></td><td class="l">${esc(c.obs || "")}</td></tr>`; }).join("")}</tbody>` : `<tbody><tr><td class="mute">Nenhuma contagem registrada.</td></tr></tbody>`;
+    if (VER_COMO) for (const b of main.querySelectorAll("#pcBtns button, [data-canc], [data-res], [data-cancsup]")) { b.disabled = true; b.title = 'Modo "Ver como": somente leitura'; }
   }
   let ULT = [];
 
