@@ -7,11 +7,14 @@ com todos os boletos daquela regra. Cliente sem e-mail ou marcado no Volpe para 
 • automático desligado → entra como "aguardando" e alguém aprova na página (Contas a receber → Lembretes).
 A cada volta do serviço envia o que estiver "enviar" (inclusive os e-mails feitos à mão na página).
 
-Credenciais no /opt/goldmix-sync/.env (nunca no chat):
+Conta que envia (no /opt/goldmix-sync/.env, nunca no chat). Sem as linhas COBRANCA_SMTP_*, usa o Gmail do financeiro
+(GMAIL_USUARIO / GMAIL_SENHA_APP, já usados nos boletos) e as respostas vão para cobranca@goldmixlentes.com.br.
+Para enviar pela própria conta de cobrança:
   COBRANCA_SMTP_USUARIO=cobranca@goldmixlentes.com.br     (conta que envia)
   COBRANCA_SMTP_SENHA=xxxxxxxxxxxxxxxx                     (senha de app do Google, 16 letras)
   COBRANCA_REMETENTE=cobranca@goldmixlentes.com.br         (opcional; padrão = o usuário)
-  COBRANCA_SMTP_HOST=smtp.gmail.com  COBRANCA_SMTP_PORTA=587 (opcionais)
+  COBRANCA_SMTP_HOST=smtp.gmail.com  COBRANCA_SMTP_PORTA=587 (opcionais; 465 = SSL; outro provedor: o servidor SMTP dele)
+  COBRANCA_RESPONDER_PARA=...   (opcional; para onde vão as respostas)
 """
 import json, datetime, smtplib, ssl, time, html, re, urllib.parse
 from email.message import EmailMessage
@@ -91,24 +94,37 @@ def _html(corpo):
     h = re.sub(r'(Unidade|Referência|Número|Vencimento|Valor|Linha digitável|Total):', r'<b>\1:</b>', h)
     return f'<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111">{h}</div>'
 
-def enviar(api, log, E):
+def _conta(E):
+    """Conta que envia: a de cobrança (COBRANCA_SMTP_*) ou, se não houver, o Gmail do financeiro que o servidor já usa para ler
+    os boletos (GMAIL_USUARIO / GMAIL_SENHA_APP). Nesse caso as respostas do cliente vão para o e-mail de cobrança (Reply-To)."""
     usr, pwd = (E.get('COBRANCA_SMTP_USUARIO') or '').strip(), (E.get('COBRANCA_SMTP_SENHA') or '').replace(' ', '').strip()
+    responder = (E.get('COBRANCA_RESPONDER_PARA') or 'cobranca@goldmixlentes.com.br').strip()
+    if usr and pwd: return usr, pwd, (E.get('COBRANCA_REMETENTE') or usr).strip(), responder if E.get('COBRANCA_RESPONDER_PARA') else (E.get('COBRANCA_REMETENTE') or usr).strip()
+    g, gp = (E.get('GMAIL_USUARIO') or '').strip(), (E.get('GMAIL_SENHA_APP') or '').replace(' ', '').strip()
+    if g and gp: return g, gp, g, responder
+    return None, None, None, None
+
+def enviar(api, log, E):
     fila = json.loads(api('GET', f'receber_emails?select=id,para,assunto,corpo&status=eq.enviar&order=id&limit={MAX_POR_VOLTA}') or b'[]')
     if not fila: return 0
-    if not usr or not pwd:
-        if not _estado['aviso_cred']: log('ERRO cobrança por e-mail: faltam COBRANCA_SMTP_USUARIO / COBRANCA_SMTP_SENHA no .env'); _estado['aviso_cred'] = True
+    usr, pwd, rem, responder = _conta(E)
+    if not usr:
+        if not _estado['aviso_cred']: log('ERRO cobrança por e-mail: sem conta de envio no .env (COBRANCA_SMTP_* ou GMAIL_*)'); _estado['aviso_cred'] = True
         return 0
-    rem = (E.get('COBRANCA_REMETENTE') or usr).strip()
     cfg = (json.loads(api('GET', 'receber_email_config?select=copia&id=eq.1') or b'[]') or [{}])[0]
     cco = _emails(cfg.get('copia'))
     n = 0
-    with smtplib.SMTP((E.get('COBRANCA_SMTP_HOST') or 'smtp.gmail.com').strip(), int(E.get('COBRANCA_SMTP_PORTA') or 587), timeout=60) as s:
-        s.starttls(context=ssl.create_default_context()); s.login(usr, pwd)
+    host = (E.get('COBRANCA_SMTP_HOST') or 'smtp.gmail.com').strip() if E.get('COBRANCA_SMTP_USUARIO') else 'smtp.gmail.com'
+    porta = int(E.get('COBRANCA_SMTP_PORTA') or 587) if E.get('COBRANCA_SMTP_USUARIO') else 587
+    conexao = smtplib.SMTP_SSL(host, porta, timeout=60, context=ssl.create_default_context()) if porta == 465 else smtplib.SMTP(host, porta, timeout=60)
+    with conexao as s:
+        if porta != 465: s.starttls(context=ssl.create_default_context())
+        s.login(usr, pwd)
         for m in fila:
             try:
                 msg = EmailMessage()
                 msg['From'] = formataddr(('Cobrança Goldmix', rem)); msg['To'] = m['para']; msg['Subject'] = m['assunto']
-                msg['Reply-To'] = rem; msg['Message-ID'] = make_msgid(domain=rem.split('@')[-1])
+                msg['Reply-To'] = responder or rem; msg['Message-ID'] = make_msgid(domain=rem.split('@')[-1])
                 msg.set_content(m['corpo']); msg.add_alternative(_html(m['corpo']), subtype='html')
                 s.send_message(msg, to_addrs=_emails(m['para']) + cco)
                 api('PATCH', f'receber_emails?id=eq.{m["id"]}', {'status': 'enviado', 'enviado_em': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'erro': None})
