@@ -1,6 +1,6 @@
-import { sb, ctx, VER_COMO } from "./app.js?v=20261216150759";
-import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261216150759";
-import { $, esc, when, senhaAleatoria, ymd, dmy, fmt, parse } from "./util.js?v=20261216150759";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261216160902";
+import { EMP, MODULOS, SUPABASE_URL } from "./config.js?v=20261216160902";
+import { $, esc, when, senhaAleatoria, ymd, dmy, fmt, parse } from "./util.js?v=20261216160902";
 
 async function chamar(corpo) {
   if (VER_COMO) throw new Error('Modo "Ver como": somente leitura. Volte para o seu acesso para alterar usuários.');
@@ -57,7 +57,7 @@ export async function telaAdmin(main) {
   const nivel = (uid, mod, emp) => { const p = P.find((x) => x.usuario_id === uid && x.modulo === mod && x.empresa === emp); return p ? (p.pode_editar ? "editar" : "ver") : ""; };
 
   // permissões em blocos (como no menu): clique no bloco para abrir/fechar
-  const GPERM = [["fin", "Financeiro", ["resumo", "pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"]], ["atd", "Atendimento", ["atendimento", "cobranca", "credito"]],
+  const GPERM = [["fin", "Financeiro", ["resumo", "pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre"]], ["atd", "Atendimento", ["atendimento", "cobranca", "credito"]],
     ["os", "Ordens de Serviço", ["os_aprovar", "solicitacoes", "vouchers", "caixa", "prestacao"]], ["fis", "Fiscal", ["fiscal", "fiscal_apuracao"]], ["ger", "Geral", ["comentarios", "sugestoes"]]];
   const abertos = new Set(); // "uid|grupo"
   function linhaPerm(u, m, mn) { const vs = EMP.map(([k]) => nivel(u.id, m, k)), igual = vs.every((x) => x === vs[0]) ? vs[0] : "mix"; return `<tr><td>${esc(mn)}</td><td><select data-todas="${m}" aria-label="${esc(mn)} em todas as unidades" style="font-weight:600"><option value="mix" ${igual === "mix" ? "selected" : ""} disabled>Varia</option><option value="" ${igual === "" ? "selected" : ""}>—</option><option value="ver" ${igual === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${igual === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>${EMP.map(([k]) => { const v = nivel(u.id, m, k); return `<td class="und"><select data-m="${m}" data-e="${k}" aria-label="${esc(mn)} ${k}"><option value="" ${v === "" ? "selected" : ""}>—</option><option value="ver" ${v === "ver" ? "selected" : ""}>Ver</option><option value="editar" ${v === "editar" ? "selected" : ""}>Ver e lançar</option></select></td>`; }).join("")}</tr>`; }

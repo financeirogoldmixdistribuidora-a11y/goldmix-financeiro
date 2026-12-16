@@ -5,7 +5,7 @@ Uso:
   python sincronizar.py --tudo       -> idem + a carga diária pesada (histórico de vendas desde 2025, DRE, itens do laboratório)
   python sincronizar.py --continuo   -> fica rodando (seg a sáb, 7h-19h) e só grava o que mudou. Frequências pensadas para NÃO pesar
                                         no Volpe (dez/2026: o TI apontou lentidão no ERP):
-                                          · fila fiscal (emissão de NF e cupom): 3 min
+                                          · fila fiscal (emissão de NF e cupom): 3 min · contas a receber (títulos): 30 min; clientes: 2 h
                                           · títulos em aberto, baixas dos últimos 3 dias, caixas internos, vendas de hoje e laboratório (30 dias): 30 min
                                           · botão "Atualizar agora" das páginas: o servidor confere os pedidos a cada volta (~1 min)
                                           · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias,
@@ -325,6 +325,7 @@ def rodar(completa, st):
     mudou = []
     rodar_fiscal(completa, st, mudou)
     rodar_fiscal_apuracao(completa, st, mudou)
+    rodar_receber(completa, st, mudou)
     t = coleta_titulos() if completa or vez(st, 'titulos_ts', A_CADA) else None; h = hsh(t) if t is not None else None
     if t is not None and (completa or st.get('titulos') != h):
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
@@ -391,6 +392,58 @@ def rodar_diaria(st):
     st['diaria'] = datetime.date.today().isoformat(); salvar_estado(st)
     return mudou
 
+# ---------- contas a receber / cobrança (SQL 45) ----------
+def _d(v): return str(v)[:10] if v else None
+def coleta_receber_titulos():
+    out = []
+    for r in volpe(ler_sql('receber_titulos.sql')):
+        lj = str(r['e'] or '').strip()
+        if lj not in EMP_FIS: continue
+        out.append({'id': r['id'], 'empresa': EMP_FIS[lj], 'loja': lj, 'cliente': r['cli'], 'doc': cl(r['doc']), 'nrodoc': cl(r['nro']),
+                    'referencia': cl(r['ref']), 'emissao': _d(r['emis']), 'venc_original': _d(r['vorig']), 'vencimento': _d(r['venc']),
+                    'pagamento': _d(r['pag']), 'valor': round(float(r['valor'] or 0), 2),
+                    'valor_pago': round(float(r['vpago']), 2) if r['vpago'] is not None and r['pag'] else None,
+                    'conta': cl(r['conta']), 'parcob': cl(r['parcob']), 'nosso_numero': cl(r['nn']), 'linha': cl(r['linha']), 'codbarras': cl(r['cb']),
+                    'incluido_em': cl(r['incl']), 'incluido_por': r['owner']})
+    return out
+
+def coleta_receber_clientes():
+    out = []
+    for r in volpe(ler_sql('receber_clientes.sql')):
+        out.append({'id': r['id'], 'nome': cl(r['nome']), 'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'ie': cl(r['ie']), 'cidade': cl(r['cidade']),
+                    'uf': cl(r['uf']), 'endereco': cl(r['endereco']), 'bairro': cl(r['bairro']), 'cep': cl(r['cep']), 'fone': cl(r['fone']),
+                    'fone_cob': cl(r['fone_cob']), 'email': cl(r['email']), 'contato_cob': cl(r['contato_cob']), 'limite': round(float(r['limite'] or 0), 2),
+                    'forma_cod': r['forma_cod'], 'forma': cl(r['forma']), 'tabela': (cl(r['tabela_cod']) + ' – ' + cl(r['tabela'])) if cl(r['tabela']) and cl(r['tabela_cod']) else cl(r['tabela']),
+                    'bloqueado': bool(r['bloq']), 'motivo_bloqueio': cl(r['motivo']), 'vendedor_ext': cl(r['vend_ext']), 'nao_envia_cobranca': bool(r['nao_envia'])})
+    return out
+
+def coleta_receber_parcob():
+    return [{'codigo': cl(r['cod']), 'nome': cl(r['nome']), 'cedente': cl(r['cedente']), 'cnpj': cl(r['cnpj']), 'banco': cl(r['banco']), 'digito_banco': cl(r['dig']),
+             'agencia': cl(r['agencia']), 'conta': cl(r['conta']), 'digito_conta': cl(r['digconta']), 'carteira': cl(r['carteira']),
+             'juros_dia': float(r['juros'] or 0), 'multa': float(r['multa'] or 0), 'protesto_dias': int(r['protesto'] or 0),
+             'local_pagto': cl(r['localpag']), 'instrucao': (str(r['obs'] or '').strip() or None)} for r in volpe(ler_sql('receber_parcob.sql'))]
+
+def _substituir(tab, conflito, rows):
+    ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in rows]
+    for i in range(0, len(rows), 500): api('POST', f'{tab}?on_conflict={conflito}', rows[i:i+500], 'resolution=merge-duplicates')
+    if rows: api('DELETE', f'{tab}?sincronizado_em=lt.' + urllib.parse.quote(ts))   # o que saiu do Volpe (baixa estornada, título excluído)
+
+def rodar_receber(completa, st, mudou, forcar=False):
+    """Títulos a receber a cada 30 min (e no botão); clientes e dados do banco na carga completa (2 h)."""
+    try:
+        if forcar or completa or vez(st, 'receber_ts', A_CADA):
+            t = coleta_receber_titulos(); h = hsh(t)
+            if forcar or completa or st.get('receber') != h:
+                _substituir('receber_titulos', 'id', t); st['receber'] = h; mudou.append(f'receber_titulos: {len(t)} linhas')
+        if forcar or completa:
+            c = coleta_receber_clientes(); h = hsh(c)
+            if forcar or st.get('receber_cli') != h:
+                _substituir('receber_clientes', 'id', c); st['receber_cli'] = h; mudou.append(f'receber_clientes: {len(c)} linhas')
+            _substituir('receber_parcob', 'codigo', coleta_receber_parcob())
+    except Exception as ex:
+        log('receber', 0, False, str(ex)); registrar_local(f'ERRO receber {ex}')
+        if forcar: raise
+
 # ---------- botão "Atualizar agora" das páginas (tabela atualizar_pedidos, SQL 44) ----------
 def _ini_mes_anterior():
     d = datetime.date.today().replace(day=1); return (d - datetime.timedelta(days=1)).replace(day=1).isoformat()
@@ -420,7 +473,10 @@ def _at_titulos(mudou):
 def _at_lab(mudou):
     st = carregar_estado(); n = gravar_lab(coleta_lab(30), st, False); salvar_estado(st); mudou.append(f'pedidos_lab: {n} alterados (pedido da página)')
 
-ATUALIZAR = {'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
+def _at_receber(mudou):
+    st = carregar_estado(); rodar_receber(False, st, mudou, forcar=True); salvar_estado(st)
+
+ATUALIZAR = {'receber': _at_receber, 'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
 
 _aviso_pedidos = False
 

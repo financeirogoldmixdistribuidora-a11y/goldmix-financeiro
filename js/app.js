@@ -1,30 +1,31 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261216150759";
-import { $, esc, ymd } from "./util.js?v=20261216150759";
-import { telaPagamentos } from "./pagamentos.js?v=20261216150759";
-import { telaAdmin } from "./admin.js?v=20261216150759";
-import { telaFluxo } from "./fluxo.js?v=20261216150759";
-import { telaContas } from "./contas.js?v=20261216150759";
-import { telaSugestoes } from "./sugestoes.js?v=20261216150759";
-import { telaEndiv } from "./endiv.js?v=20261216150759";
-import { telaFechamento } from "./fechamento.js?v=20261216150759";
-import { telaDre } from "./dre.js?v=20261216150759";
-import { telaAtendimento } from "./atendimento.js?v=20261216150759";
-import { telaCobranca } from "./cobranca.js?v=20261216150759";
-import { telaResumo } from "./resumo.js?v=20261216150759";
-import { avisarAprovacoes } from "./aprovacoes.js?v=20261216150759";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261216150759";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261216150759";
-import { abrirBusca } from "./busca.js?v=20261216150759";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261216150759";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261216150759";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261216150759";
-import { telaCredito, veCredito } from "./credito.js?v=20261216150759";
-import { telaManuais } from "./manuais.js?v=20261216150759";
-import { atualizarAlertas } from "./alertas.js?v=20261216150759";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261216150759";
-import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261216150759";
-import { colocarBotao } from "./atualizar.js?v=20261216150759";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261216160902";
+import { $, esc, ymd } from "./util.js?v=20261216160902";
+import { telaPagamentos } from "./pagamentos.js?v=20261216160902";
+import { telaAdmin } from "./admin.js?v=20261216160902";
+import { telaFluxo } from "./fluxo.js?v=20261216160902";
+import { telaContas } from "./contas.js?v=20261216160902";
+import { telaSugestoes } from "./sugestoes.js?v=20261216160902";
+import { telaEndiv } from "./endiv.js?v=20261216160902";
+import { telaFechamento } from "./fechamento.js?v=20261216160902";
+import { telaDre } from "./dre.js?v=20261216160902";
+import { telaAtendimento } from "./atendimento.js?v=20261216160902";
+import { telaCobranca } from "./cobranca.js?v=20261216160902";
+import { telaResumo } from "./resumo.js?v=20261216160902";
+import { avisarAprovacoes } from "./aprovacoes.js?v=20261216160902";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261216160902";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261216160902";
+import { abrirBusca } from "./busca.js?v=20261216160902";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261216160902";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261216160902";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261216160902";
+import { telaCredito, veCredito } from "./credito.js?v=20261216160902";
+import { telaManuais } from "./manuais.js?v=20261216160902";
+import { atualizarAlertas } from "./alertas.js?v=20261216160902";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261216160902";
+import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261216160902";
+import { colocarBotao } from "./atualizar.js?v=20261216160902";
+import { telaReceber, veReceber } from "./receber.js?v=20261216160902";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -111,7 +112,7 @@ function trocarSenha(obrigatoria) {
 /* Menu em grupos. Grupo sem nenhuma página liberada não aparece; se a pessoa só tem um grupo, o menu fica sem títulos.
    Ordens de Serviço: quando as páginas existirem, basta pôr os códigos em "mods". */
 const GRUPOS = [
-  { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre"] },
+  { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre"] },
   { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca", "credito"] },
   { id: "os", nome: "Ordens de Serviço", mods: ["solicitacoes", "vouchers", "caixa", "prestacao"] },
   { id: "fis", nome: "Fiscal", mods: ["fiscal", "fiscal_apuracao"] },
@@ -133,6 +134,7 @@ function casca(atual) {
   if (podeVer("resumo")) links.push(["resumo", "Resumo do dia", "M3 13h4v8H3zM10 9h4v12h-4zM17 4h4v17h-4z"]);
   if (podeVer("pagamentos")) links.push(["pagamentos", "Pagamentos do dia", "M3 6h18M3 12h18M3 18h12"]);
   if (podeVer("contas")) links.push(["contas", "Contas a pagar", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"]);
+  if (veReceber()) links.push(["receber", "Contas a receber", "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"]);
   if (podeVer("fluxo")) links.push(["fluxo", "Fluxo de caixa", "M3 17l5-5 4 4 8-8M15 8h5v5"]);
   if (podeVer("endiv")) links.push(["endiv", "Endividamento", "M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"]);
   if (podeVer("fechamento")) links.push(["fechamento", "Fechamento", "M9 3h6v4H9zM5 5h4M15 5h4v16H5V5M9 12h6M9 16h4"]);
@@ -178,8 +180,8 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { resumo: podeVer("resumo"), pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), fiscal: veFiscal(), fiscal_apuracao: veApuracao(), credito: veCredito(), manuais: true, admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["resumo", "pagamentos", "contas", "fluxo", "endiv", "fechamento", "dre", "credito", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "caixa", "prestacao", "fiscal", "fiscal_apuracao", "sugestoes", "manuais", "admin"].find((k) => ok[k]) || "";
+  const ok = { resumo: podeVer("resumo"), pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), fiscal: veFiscal(), fiscal_apuracao: veApuracao(), receber: veReceber(), credito: veCredito(), manuais: true, admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["resumo", "pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre", "credito", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "caixa", "prestacao", "fiscal", "fiscal_apuracao", "sugestoes", "manuais", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
@@ -203,6 +205,7 @@ function rota() {
   else if (r === "prestacao") telaPrestacao(main);
   else if (r === "fiscal") telaFiscal(main);
   else if (r === "fiscal_apuracao") telaApuracao(main);
+  else if (r === "receber") telaReceber(main);
   else if (r === "manuais") telaManuais(main);
   else if (r === "credito") telaCredito(main);
   else telaFluxo(main);
