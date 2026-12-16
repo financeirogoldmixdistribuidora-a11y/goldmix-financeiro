@@ -5,8 +5,9 @@ Uso:
   python sincronizar.py --tudo       -> idem + a carga diária pesada (histórico de vendas desde 2025, DRE, itens do laboratório)
   python sincronizar.py --continuo   -> fica rodando (seg a sáb, 7h-19h) e só grava o que mudou. Frequências pensadas para NÃO pesar
                                         no Volpe (dez/2026: o TI apontou lentidão no ERP):
-                                          · títulos em aberto: a cada 1 min · baixas dos últimos 3 dias: 3 min · caixas internos e vendas de hoje: 5 min
-                                          · laboratório (30 dias) e fila fiscal: 3 min · itens dos pedidos novos: 10 min
+                                          · fila fiscal (emissão de NF e cupom): 3 min
+                                          · títulos em aberto, baixas dos últimos 3 dias, caixas internos, vendas de hoje e laboratório (30 dias): 30 min
+                                          · botão "Atualizar agora" das páginas: o servidor confere os pedidos a cada volta (~1 min)
                                           · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias,
                                             apuração fiscal (mês anterior + atual) e compras nacionais (planilha de XML)
                                           · uma vez por dia, a partir das 18h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
@@ -24,6 +25,7 @@ EMP = {'1': 'FOR', '3': 'BEL', '5': 'NAT', '7': 'LAB'}
 CAIXA = {'CXIF': 'FOR', 'CXIB': 'BEL', 'CXIN': 'NAT'}
 INTERVALO = 60            # segundos entre verificações
 COMPLETA_A_CADA = 7200    # segundos entre recargas "completas" (2 h)
+A_CADA = 1800             # títulos, baixas, caixas, vendas de hoje e laboratório: a cada 30 min (o botão "Atualizar agora" traz na hora)
 NOITE = (18, 22)          # janela da carga diária pesada (lojas já fechadas; roda no servidor, não depende de nenhum computador ligado)
 HORARIO = (7, 19)         # das 7h às 19h
 DIAS = {0, 1, 2, 3, 4, 5} # segunda a sábado
@@ -156,9 +158,9 @@ def coleta_lab_itens(nrs):
     return out
 
 def rodar_lab(completa, st, mudou):
-    """Pedidos do laboratório: a cada 3 min os últimos 30 dias; a cada 2 h, 180 dias. Itens: dos pedidos novos a cada 10 min
+    """Pedidos do laboratório: a cada 30 min os últimos 30 dias; a cada 2 h, 180 dias. Itens: dos pedidos novos (junto)
     (só os pedidos dos últimos 3 dias) e de todos, uma vez por dia à noite (rodar_diaria)."""
-    if not completa and not vez(st, 'lab_ts', 180): return
+    if not completa and not vez(st, 'lab_ts', A_CADA): return
     try:
         rows = coleta_lab(180 if completa else 30)
         n = gravar_lab(rows, st, completa)
@@ -323,18 +325,18 @@ def rodar(completa, st):
     mudou = []
     rodar_fiscal(completa, st, mudou)
     rodar_fiscal_apuracao(completa, st, mudou)
-    t = coleta_titulos(); h = hsh(t)
-    if completa or st.get('titulos') != h:
+    t = coleta_titulos() if completa or vez(st, 'titulos_ts', A_CADA) else None; h = hsh(t) if t is not None else None
+    if t is not None and (completa or st.get('titulos') != h):
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
         st['titulos'] = h; mudou.append(f'titulos_pagar: {n} linhas')
         log('titulos_pagar', len(t), True)
-    c = coleta_caixas() if completa or vez(st, 'caixas_ts', 300) else None; h = hsh(c) if c else st.get('caixas')
+    c = coleta_caixas() if completa or vez(st, 'caixas_ts', A_CADA) else None; h = hsh(c) if c else st.get('caixas')
     if c and (completa or st.get('caixas') != h):
         ts = agora()
         api('POST', 'caixas_internos?on_conflict=empresa', [dict(r, sincronizado_em=ts) for r in c], 'resolution=merge-duplicates')
         st['caixas'] = h; mudou.append(f'caixas_internos: {len(c)} linhas')
         log('caixas_internos', len(c), True)
-    v = coleta_vendas(60 if completa else 1) if completa or vez(st, 'vendas_ts', 300) else None  # histórico desde 2025: só à noite (rodar_diaria)
+    v = coleta_vendas(60 if completa else 1) if completa or vez(st, 'vendas_ts', A_CADA) else None  # histórico desde 2025: só à noite (rodar_diaria)
     h = hsh(v) if v is not None else None
     chave = 'vendas_60' if completa else 'vendas_hoje'
     if v is not None and (completa or st.get(chave) != h):
@@ -345,7 +347,7 @@ def rodar(completa, st):
         if completa: log('vendas_diarias', len(v), True)
     # vendas da DRE (VW_CMV com custo): consulta pesada mesmo para poucos dias (~25 s) — só na carga noturna (rodar_diaria)
     rodar_lab(completa, st, mudou)
-    pg = coleta_pagos(recentes=not completa) if completa or vez(st, 'pagos_ts', 180) else None; h = hsh(pg) if pg is not None else None
+    pg = coleta_pagos(recentes=not completa) if completa or vez(st, 'pagos_ts', A_CADA) else None; h = hsh(pg) if pg is not None else None
     chave = 'pagos_full' if completa else 'pagos_rec'
     if pg is not None and (completa or st.get(chave) != h):
         gravar_pagos(pg, completa)
@@ -408,7 +410,17 @@ def _at_fiscal(mudou):
     ini = _ini_mes_anterior(); gravar_fiscal_apuracao(coleta_fiscal_apuracao(ini, ini), ini, mudou)
     rodar_compras_nac(mudou, {})   # estado vazio: regrava as compras mesmo sem mudança
 
-ATUALIZAR = {'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
+def _at_titulos(mudou):
+    t = coleta_titulos(); n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0'); mudou.append(f'titulos_pagar: {n} linhas (pedido da página)')
+    c = coleta_caixas(); ts = agora()
+    api('POST', 'caixas_internos?on_conflict=empresa', [dict(r, sincronizado_em=ts) for r in c], 'resolution=merge-duplicates')
+    v = coleta_vendas(1); ts = agora()
+    if v: api('POST', 'vendas_diarias?on_conflict=data,empresa', [dict(r, sincronizado_em=ts) for r in v], 'resolution=merge-duplicates')
+
+def _at_lab(mudou):
+    st = carregar_estado(); n = gravar_lab(coleta_lab(30), st, False); salvar_estado(st); mudou.append(f'pedidos_lab: {n} alterados (pedido da página)')
+
+ATUALIZAR = {'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
 
 _aviso_pedidos = False
 

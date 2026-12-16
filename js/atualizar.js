@@ -1,17 +1,20 @@
-import { sb } from "./app.js?v=20261216143832";
+import { sb } from "./app.js?v=20261216150759";
 
 /* Botão "Atualizar agora": pede ao servidor de sincronização que busque de novo no Volpe só o que a página usa.
    O site não fala com o Volpe: grava um pedido (rpc pedir_atualizacao); o servidor confere os pedidos a cada volta
-   (≈30 s), roda só aquela parte e marca como feito. Pedido repetido nos últimos minutos reaproveita o anterior. */
+   (≈1 min), roda só aquela parte e marca como feito. Pedido repetido nos últimos minutos reaproveita o anterior. */
 
 // o que cada página pede (a mesma chave é tratada no servidor, em sincronizar.py → ATUALIZAR)
 export const ALVOS = {
-  contas: ["pagos"],
-  fluxo: ["pagos", "vendas"],
-  endiv: ["pagos"],
+  pagamentos: ["titulos", "pagos"],
+  contas: ["titulos", "pagos"],
+  fluxo: ["titulos", "pagos", "vendas"],
+  endiv: ["titulos", "pagos"],
   fechamento: ["pagos", "vendas"],
   dre: ["pagos", "dre"],
   fiscal_apuracao: ["fiscal_apuracao"],
+  atendimento: ["lab"],
+  cobranca: ["lab"],
 };
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));

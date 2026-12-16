@@ -1,30 +1,30 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261216143832";
-import { $, esc, ymd } from "./util.js?v=20261216143832";
-import { telaPagamentos } from "./pagamentos.js?v=20261216143832";
-import { telaAdmin } from "./admin.js?v=20261216143832";
-import { telaFluxo } from "./fluxo.js?v=20261216143832";
-import { telaContas } from "./contas.js?v=20261216143832";
-import { telaSugestoes } from "./sugestoes.js?v=20261216143832";
-import { telaEndiv } from "./endiv.js?v=20261216143832";
-import { telaFechamento } from "./fechamento.js?v=20261216143832";
-import { telaDre } from "./dre.js?v=20261216143832";
-import { telaAtendimento } from "./atendimento.js?v=20261216143832";
-import { telaCobranca } from "./cobranca.js?v=20261216143832";
-import { telaResumo } from "./resumo.js?v=20261216143832";
-import { avisarAprovacoes } from "./aprovacoes.js?v=20261216143832";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261216143832";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261216143832";
-import { abrirBusca } from "./busca.js?v=20261216143832";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261216143832";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261216143832";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261216143832";
-import { telaCredito, veCredito } from "./credito.js?v=20261216143832";
-import { telaManuais } from "./manuais.js?v=20261216143832";
-import { atualizarAlertas } from "./alertas.js?v=20261216143832";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261216143832";
-import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261216143832";
-import { colocarBotao } from "./atualizar.js?v=20261216143832";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261216150759";
+import { $, esc, ymd } from "./util.js?v=20261216150759";
+import { telaPagamentos } from "./pagamentos.js?v=20261216150759";
+import { telaAdmin } from "./admin.js?v=20261216150759";
+import { telaFluxo } from "./fluxo.js?v=20261216150759";
+import { telaContas } from "./contas.js?v=20261216150759";
+import { telaSugestoes } from "./sugestoes.js?v=20261216150759";
+import { telaEndiv } from "./endiv.js?v=20261216150759";
+import { telaFechamento } from "./fechamento.js?v=20261216150759";
+import { telaDre } from "./dre.js?v=20261216150759";
+import { telaAtendimento } from "./atendimento.js?v=20261216150759";
+import { telaCobranca } from "./cobranca.js?v=20261216150759";
+import { telaResumo } from "./resumo.js?v=20261216150759";
+import { avisarAprovacoes } from "./aprovacoes.js?v=20261216150759";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261216150759";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261216150759";
+import { abrirBusca } from "./busca.js?v=20261216150759";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261216150759";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261216150759";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261216150759";
+import { telaCredito, veCredito } from "./credito.js?v=20261216150759";
+import { telaManuais } from "./manuais.js?v=20261216150759";
+import { atualizarAlertas } from "./alertas.js?v=20261216150759";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261216150759";
+import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261216150759";
+import { colocarBotao } from "./atualizar.js?v=20261216150759";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -207,7 +207,7 @@ function rota() {
   else if (r === "credito") telaCredito(main);
   else telaFluxo(main);
   // botão "Atualizar agora": administradores e quem lança no financeiro (nunca no "Ver como")
-  if (!VER_COMO && (ctx.perfil.admin || podeEditar(r) || podeEditar("pagamentos") || podeEditar("contas"))) colocarBotao(r, main, rota);
+  if (!VER_COMO && (ctx.perfil.admin || podeEditar(r) || (!["atendimento", "cobranca"].includes(r) && (podeEditar("pagamentos") || podeEditar("contas"))))) colocarBotao(r, main, rota);
 }
 
 async function iniciar() {

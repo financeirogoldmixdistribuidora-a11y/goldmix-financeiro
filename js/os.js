@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261216143832";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261216143832";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261216150759";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261216150759";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -264,6 +264,13 @@ async function telaOS(main, modo) {
         if (o.quer_comprovante && !o.temCompBanco) B.push(["anexar_banco", "Anexar comprovante do pagamento…"]);
       }
     }
+    // aguardando aprovação: o financeiro já vê os próximos passos, mas desativados até aprovar
+    if (fin && o.status === "pendente" && o.aprovacao === "pendente") {
+      const tit = "Liberado depois da aprovação";
+      if (o.tipo === "voucher") B.push(["_off", "✔ Conferido e lançado no Volpe", tit]);
+      else if (o.tipo === "cartao") B.push(["_off", "Entregar cartão…", tit]);
+      else B.push(["_off", "✔ Lançado no Volpe", tit], ["_off", "✔ Lançado no banco", tit]);
+    }
     if (o.tipo === "cartao" && o.status === "em_processamento" && o.entregue_em && !o.uso_em && (dono || fin)) B.push(["registrar_uso", "Registrar valor e comprovante…", "pri"]);
     if (dono && ["pendente", "devolvida"].includes(o.status)) B.push(["editar", "Editar"]);
     if (dono && o.status === "devolvida") B.push(["reenviar", "Reenviar", "pri"]);
@@ -279,7 +286,7 @@ async function telaOS(main, modo) {
       ${o.status === "devolvida" || (o.status === "cancelada" && o.motivo) ? `<div class="osmot"><b>${o.status === "devolvida" ? "O que precisa corrigir" : "Motivo"}:</b> ${esc(o.motivo)}</div>` : ""}
       <div class="card" style="margin-top:14px"><div style="white-space:pre-wrap">${esc(o.descricao)}</div>${d.obs ? `<div class="mute" style="margin-top:6px;white-space:pre-wrap">Obs.: ${esc(d.obs)}</div>` : ""}<div class="osgrid">${campos.join("")}</div></div>
       <div class="card" style="margin-top:12px"><h3>Etapas</h3><ol class="osetapas">${passos(o).map((p) => `<li class="${p.feito ? "on" : ""}"><span>${esc(p.nome)}</span><span class="mute">${p.feito ? (p.em ? `${esc(nome(p.quem))} · ${when(p.em)}` : "feito") : "pendente"}</span></li>`).join("")}</ol>
-        ${B.length ? `<div class="bar" id="oAcoes">${B.map(([a, t, c]) => a === "_info" ? `<span class="mute">${esc(t)}</span>` : `<button data-a="${a}" class="${c || ""}">${t}</button>`).join("")}</div>` : ""}<div class="msg" id="oMsg"></div><div id="oExtra"></div></div>
+        ${B.length ? `<div class="bar" id="oAcoes">${B.map(([a, t, c]) => a === "_info" ? `<span class="mute">${esc(t)}</span>` : a === "_off" ? `<button type="button" disabled title="${esc(c)}">${t}</button>` : `<button data-a="${a}" class="${c || ""}">${t}</button>`).join("")}</div>` : ""}<div class="msg" id="oMsg"></div><div id="oExtra"></div></div>
       <div class="card" style="margin-top:12px"><div class="ahead"><h3>Anexos</h3>${!VER_COMO && aberta ? `<label class="up"><input type="file" id="oUp" multiple accept="image/*,application/pdf" hidden><span>+ Anexar arquivo</span></label>` : ""}</div>
         <div id="oAnx">${(an.data || []).map((a) => `<div class="anx"><button class="link" data-anx="${esc(a.caminho)}">${a.tipo === "comprovante_banco" ? "🧾" : a.tipo === "comprovante" ? "📷" : "📎"} ${esc(a.nome)}</button><span class="mute">${a.tipo === "comprovante_banco" ? "comprovante do pagamento" : a.tipo === "comprovante" ? "comprovante" : ""} · ${esc(nome(a.por))} · ${when(a.em)}</span></div>`).join("") || '<p class="mute">Nenhum anexo.</p>'}</div></div>
       <div class="card" style="margin-top:12px"><h3>Histórico</h3><ul class="oshist">${(ev.data || []).map((e) => `<li><b>${esc(ACAO[e.acao] || e.acao)}</b> <span class="mute">${esc(nome(e.por))} · ${when(e.em)}</span>${e.texto ? `<div>${esc(e.texto)}</div>` : ""}</li>`).join("")}</ul>

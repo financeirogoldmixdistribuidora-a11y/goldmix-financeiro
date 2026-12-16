@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261216143832";
-import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261216143832";
+import { sb, empresasVisiveis } from "./app.js?v=20261216150759";
+import { $, esc, fmt, brl, ymd, dmy, short } from "./util.js?v=20261216150759";
 
 /* Atendimento do laboratório — acompanha o andamento dos pedidos para informar às óticas
    (mesmas regras da página ATENDIMENTO do BI Alfa). Clique no pedido para abrir a ficha e copiar/baixar como imagem. */
@@ -59,7 +59,7 @@ export async function telaAtendimento(main) {
     const t = ul ? new Date(ul.sincronizado_em) : null, min = t ? (Date.now() - t) / 6e4 : 1e9;
     const quando = t ? (t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : t.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : "—";
     $("aBase").innerHTML = `${P.length} pedidos de ${dmy(ini)} a ${dmy(hoje)} · pedidos atualizados ${esc(quando)}` +
-      (min > 20 && emHorario() ? ` <span class="aviso-velho">⚠ os pedidos não são atualizados desde ${esc(quando)} — avise a administradora</span>` : " · atualiza sozinho a cada minuto");
+      (min > 75 && emHorario() ? ` <span class="aviso-velho">⚠ os pedidos não são atualizados desde ${esc(quando)} — avise a administradora</span>` : " · o servidor atualiza a cada 30 min (ou clique em ↻ Atualizar agora)");
   }
 
   let limite = 300;
