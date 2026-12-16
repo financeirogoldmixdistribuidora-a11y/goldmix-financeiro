@@ -389,6 +389,53 @@ def rodar_diaria(st):
     st['diaria'] = datetime.date.today().isoformat(); salvar_estado(st)
     return mudou
 
+# ---------- botão "Atualizar agora" das páginas (tabela atualizar_pedidos, SQL 44) ----------
+def _ini_mes_anterior():
+    d = datetime.date.today().replace(day=1); return (d - datetime.timedelta(days=1)).replace(day=1).isoformat()
+
+def _at_pagos(mudou):
+    gravar_pagos(coleta_pagos(recentes=False), True); mudou.append('titulos_pagos (pedido da página)')
+
+def _at_vendas(mudou):
+    v = coleta_vendas(60); ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in v]
+    for i in range(0, len(rows), 500): api('POST', 'vendas_diarias?on_conflict=data,empresa', rows[i:i+500], 'resolution=merge-duplicates')
+    mudou.append(f'vendas_diarias: {len(v)} linhas (pedido da página)')
+
+def _at_dre(mudou):
+    ini = _ini_mes_anterior(); gravar_vendas_dre(coleta_vendas_dre(ini, ini), ini, {}, mudou)
+
+def _at_fiscal(mudou):
+    ini = _ini_mes_anterior(); gravar_fiscal_apuracao(coleta_fiscal_apuracao(ini, ini), ini, mudou)
+    rodar_compras_nac(mudou, {})   # estado vazio: regrava as compras mesmo sem mudança
+
+ATUALIZAR = {'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
+
+_aviso_pedidos = False
+
+def processar_pedidos():
+    """Roda os pedidos do botão "Atualizar agora" (um por alvo, mesmo que várias pessoas tenham clicado)."""
+    try:
+        velho = urllib.parse.quote((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).isoformat())
+        ped = json.loads(api('GET', f'atualizar_pedidos?select=id,alvo&or=(status.eq.pendente,and(status.eq.rodando,iniciado_em.lt.{velho}))&order=id') or b'[]')
+    except Exception as ex:   # ex.: SQL 44 ainda não rodado — avisa uma vez só
+        global _aviso_pedidos
+        if not _aviso_pedidos: registrar_local(f'ERRO atualizar_pedidos {ex}'); _aviso_pedidos = True
+        return
+    por_alvo = {}
+    for p in ped: por_alvo.setdefault(p['alvo'], []).append(p['id'])
+    for alvo, ids in por_alvo.items():
+        filtro = 'atualizar_pedidos?id=in.(' + ','.join(map(str, ids)) + ')'
+        api('PATCH', filtro, {'status': 'rodando', 'iniciado_em': agora()})
+        mudou = []
+        try:
+            if alvo not in ATUALIZAR: raise ValueError('alvo desconhecido')
+            ATUALIZAR[alvo](mudou)
+            api('PATCH', filtro, {'status': 'feito', 'terminado_em': agora(), 'mensagem': '; '.join(mudou)[:500]})
+            registrar_local(f'atualizar agora: {alvo} ok')
+        except Exception as ex:
+            api('PATCH', filtro, {'status': 'erro', 'terminado_em': agora(), 'mensagem': str(ex)[:500]})
+            registrar_local(f'ERRO atualizar agora {alvo} {ex}')
+
 def uma_vez(completa=True):
     rodar_boletos()
     st = carregar_estado()
@@ -413,6 +460,7 @@ def continuo():
     ultima_completa, erros = 0.0, 0
     while True:
         rodar_boletos()
+        processar_pedidos()
         n = datetime.datetime.now()
         if n.weekday() in DIAS and NOITE[0] <= n.hour < NOITE[1]:  # carga diária pesada, uma vez por dia
             st = carregar_estado()
