@@ -7,9 +7,10 @@ Uso:
                                         no Volpe (dez/2026: o TI apontou lentidão no ERP):
                                           · títulos em aberto: a cada 1 min · baixas dos últimos 3 dias: 3 min · caixas internos e vendas de hoje: 5 min
                                           · laboratório (30 dias) e fila fiscal: 3 min · itens dos pedidos novos: 10 min
-                                          · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias
+                                          · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias,
+                                            apuração fiscal (mês anterior + atual) e compras nacionais (planilha de XML)
                                           · uma vez por dia, a partir das 18h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
-                                            percentual dos clientes (as consultas mais pesadas, fora do horário de uso do ERP)
+                                            percentual dos clientes, histórico da apuração fiscal (as consultas mais pesadas, fora do horário de uso do ERP)
 Lê as credenciais do arquivo .env desta pasta."""
 import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 try: import boletos   # leitura dos boletos do e-mail (opcional: só roda com GMAIL_* no .env)
@@ -221,9 +222,107 @@ def rodar_percentual(completa, st, mudou):
     except Exception as ex:
         log('fiscal_percentual', 0, False, str(ex)); registrar_local(f'ERRO fiscal_percentual {ex}')
 
+# ---------- apuração fiscal (página Fiscal · Apuração): regras da página FISCAL do BI Alfa ----------
+# Empresa do documento → empresa de permissão do sistema (GOLDFOR e Galpão com Fortaleza; GOLDBEL com Belém)
+EMP_FIS = {'1': 'FOR', '2': 'FOR', '3': 'BEL', '4': 'BEL', '5': 'NAT', '6': 'FOR', '7': 'LAB'}
+# CNPJ do destinatário das compras → código da empresa no Volpe (mesma tabela dEmpresa do Alfa)
+CNPJ_LOJA = {'28917988000177': '1', '35795513000110': '2', '37683492000177': '3', '43262382000134': '4',
+             '39472793000187': '5', '28917988000258': '7'}
+
+def coleta_fiscal_apuracao(ini_doc, ini_venda):
+    sql = ler_sql('fiscal_apuracao.sql').replace('{INI_DOC}', ini_doc).replace('{INI_VENDA}', ini_venda)
+    out = []
+    for r in volpe(sql):
+        lj = str(r['e'] or '').strip()
+        if lj not in EMP_FIS or not r['m']: continue
+        out.append({'mes': r['m'] + '-01', 'loja': lj, 'empresa': EMP_FIS[lj],
+                    'vendas': round(float(r['vendas'] or 0), 2), 'vendas_transf': round(float(r['transf'] or 0), 2),
+                    'fat_nf': round(float(r['fat_nf'] or 0), 2), 'fat_cupom': round(float(r['fat_cupom'] or 0), 2),
+                    'qt_nf': int(r['qt_nf'] or 0), 'qt_cupom': int(r['qt_cupom'] or 0),
+                    'debito_icms': round(float(r['debito'] or 0), 2), 'credito_importacao': round(float(r['cred_imp'] or 0), 2)})
+    return sorted(out, key=lambda r: (r['mes'], r['loja']))
+
+def gravar_fiscal_apuracao(rows, ini, mudou):
+    ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in rows]
+    for i in range(0, len(rows), 500): api('POST', 'fiscal_apuracao?on_conflict=mes,loja', rows[i:i+500], 'resolution=merge-duplicates')
+    api('DELETE', 'fiscal_apuracao?mes=gte.' + ini + '&sincronizado_em=lt.' + urllib.parse.quote(ts))
+    mudou.append(f'fiscal_apuracao: {len(rows)} linhas desde {ini}'); log('fiscal_apuracao', len(rows), True)
+
+def _num_br(s):
+    s = str(s or '').replace('R$', '').replace('\xa0', '').replace(' ', '').strip()
+    if not s: return None
+    if ',' in s: s = s.replace('.', '').replace(',', '.')
+    try: return float(s)
+    except ValueError: return None
+
+def _data_txt(s):
+    s = str(s or '').strip()
+    if len(s) >= 10 and s[4] == '-' and s[7] == '-': return s[:10]
+    if len(s) >= 10 and s[2] == '/' and s[5] == '/': return f'{s[6:10]}-{s[3:5]}-{s[0:2]}'
+    return None
+
+def _csv(url):
+    import csv, io
+    req = urllib.request.Request(url, headers={'User-Agent': 'goldmix-sync'})
+    with urllib.request.urlopen(req, timeout=120) as r: txt = r.read().decode('utf-8-sig', 'replace')
+    return list(csv.reader(io.StringIO(txt)))
+
+def coleta_compras_nac():
+    """Compras nacionais de lentes (crédito de ICMS): planilha do Google publicada em CSV (abas cabeçalhos e itens das NF-e),
+    a mesma das tabelas fComprasNacionaisCabecalhos/fComprasNacionaisItens do Alfa. Os endereços ficam na tabela fiscal_config."""
+    cfg = {c['chave']: c['valor'] for c in json.loads(api('GET', 'fiscal_config?select=chave,valor') or b'[]')}
+    u_cab, u_it = cfg.get('compras_cabecalhos_csv'), cfg.get('compras_itens_csv')
+    if not u_cab or not u_it: return None
+    cab_l = _csv(u_cab); h = [c.strip().upper() for c in cab_l[0]]; cab = {}
+    for row in cab_l[1:]:
+        d = dict(zip(h, row)); ch = (d.get('CHAVE_NFE') or '').strip()
+        if ch and ch not in cab: cab[ch] = d   # um cabeçalho por chave (igual ao Alfa)
+    notas = {}
+    for row in _csv(u_it)[1:]:   # itens: colunas pela posição (aba NFE_ITENS), como no Alfa
+        if len(row) < 15: continue
+        ch, nr, ncm, vprod, vbase, vicms = row[0].strip(), row[1].strip(), row[5], row[9], row[12], row[14]
+        if not ch or ''.join(c for c in ncm if c.isdigit()) != '90015000': continue  # só lentes
+        c = cab.get(ch, {}); cnpj = ''.join(x for x in (c.get('CNPJ_DESTINATARIO') or '') if x.isdigit())
+        n = notas.setdefault(ch, {'chave': ch, 'numero': nr or cl(c.get('NUMERO_NF')), 'emissao': _data_txt(c.get('DATA_EMISSAO')),
+            'cnpj_emitente': cl(c.get('CNPJ_EMITENTE')), 'emitente': cl(c.get('EMITENTE')), 'cnpj_destinatario': cnpj or None,
+            'loja': CNPJ_LOJA.get(cnpj), 'empresa': EMP_FIS.get(CNPJ_LOJA.get(cnpj)),
+            'valor_lentes': 0.0, 'base_icms': 0.0, 'credito_icms': 0.0, 'itens': 0, 'itens_sem_icms': 0})
+        v = _num_br(vicms)
+        n['itens'] += 1; n['valor_lentes'] += _num_br(vprod) or 0; n['base_icms'] += _num_br(vbase) or 0
+        if v is None: n['itens_sem_icms'] += 1
+        else: n['credito_icms'] += v
+    for n in notas.values():
+        for k in ('valor_lentes', 'base_icms', 'credito_icms'): n[k] = round(n[k], 2)
+    return list(notas.values())
+
+def rodar_compras_nac(mudou, st):
+    try:
+        rows = coleta_compras_nac()
+        if not rows: return   # sem endereço configurado ou planilha vazia: não apaga o que já existe
+        h = hsh(rows)
+        if st.get('compras_nac') == h: return
+        ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in rows]
+        for i in range(0, len(rows), 500): api('POST', 'fiscal_compras_nf?on_conflict=chave', rows[i:i+500], 'resolution=merge-duplicates')
+        api('DELETE', 'fiscal_compras_nf?sincronizado_em=lt.' + urllib.parse.quote(ts))
+        st['compras_nac'] = h; mudou.append(f'fiscal_compras_nf: {len(rows)} notas'); log('fiscal_compras_nf', len(rows), True)
+    except Exception as ex:
+        log('fiscal_compras_nf', 0, False, str(ex)); registrar_local(f'ERRO fiscal_compras_nf {ex}')
+
+def rodar_fiscal_apuracao(completa, st, mudou):
+    """Durante o dia, na carga completa (a cada 2 h, como as 6 atualizações do Alfa): mês anterior + mês atual.
+    O histórico inteiro (saldo credor de ICMS) roda na carga noturna (rodar_diaria)."""
+    if not completa: return
+    try:
+        d = datetime.date.today().replace(day=1); ini = (d - datetime.timedelta(days=1)).replace(day=1).isoformat()
+        gravar_fiscal_apuracao(coleta_fiscal_apuracao(ini, ini), ini, mudou)
+    except Exception as ex:
+        log('fiscal_apuracao', 0, False, str(ex)); registrar_local(f'ERRO fiscal_apuracao {ex}')
+    rodar_compras_nac(mudou, st)
+
 def rodar(completa, st):
     mudou = []
     rodar_fiscal(completa, st, mudou)
+    rodar_fiscal_apuracao(completa, st, mudou)
     t = coleta_titulos(); h = hsh(t)
     if completa or st.get('titulos') != h:
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
@@ -284,6 +383,9 @@ def rodar_diaria(st):
         mudou.append(f'pedidos_lab_itens: {len(it)} linhas')
     except Exception as ex: log('pedidos_lab', 0, False, str(ex)); registrar_local(f'ERRO pedidos_lab_itens {ex}')
     rodar_percentual(True, st, mudou)
+    try: gravar_fiscal_apuracao(coleta_fiscal_apuracao('2017-01-01', '2024-01-01'), '2017-01-01', mudou)  # histórico (saldo credor de ICMS)
+    except Exception as ex: log('fiscal_apuracao', 0, False, str(ex)); registrar_local(f'ERRO fiscal_apuracao {ex}')
+    rodar_compras_nac(mudou, st)
     st['diaria'] = datetime.date.today().isoformat(); salvar_estado(st)
     return mudou
 
