@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216165518";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216165518";
-import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216165518";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216170903";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216170903";
+import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216170903";
 
 /* Contas a receber · Cobrança — substitui o sistema de cobrança do Lucas Sousa.
    Dados do Volpe (receber_titulos, receber_clientes, receber_parcob) + histórico de cobrança feito aqui (receber_contatos).
@@ -15,7 +15,7 @@ export const veReceber = () => podeVer("receber");
 
 export async function telaReceber(main) {
   const hoje = ymd(new Date()), edita = podeEditar("receber") && !VER_COMO;
-  let T = [], C = new Map(), P = new Map(), K = [], EM = [], CFG = null, atualizado = null, emF = "aguardando";
+  let T = [], C = new Map(), P = new Map(), K = [], EM = [], CFG = null, V = [], atualizado = null, emF = "aguardando", vEmp = "", vForma = "", vBusca = "";
   let f = { emp: "", ini: "2025-01-01", fim: "", base: "vencimento" }, aba = "painel", sub = "atrasado", docF = "BO", busca = "", cliF = "todos", buscaC = "";
 
   main.innerHTML = `
@@ -32,7 +32,7 @@ export async function telaReceber(main) {
 </div></header>
 <section class="band"><div class="wrap">
   <div class="abas" role="tablist" id="rAbas">
-    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="boletos">Boletos</button><button role="tab" data-a="clientes">Clientes</button><button role="tab" data-a="lembretes">Lembretes por e-mail</button>
+    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="boletos">Boletos</button><button role="tab" data-a="clientes">Clientes</button><button role="tab" data-a="vouchers">Vouchers</button><button role="tab" data-a="lembretes">Lembretes por e-mail</button>
   </div>
   <div id="rCorpo"></div>
 </div></section>
@@ -61,6 +61,7 @@ export async function telaReceber(main) {
       sb.from("receber_email_config").select("*").eq("id", 1).maybeSingle().then((r) => r.data, () => null),
     ]);
     EM = em.sort((a, b) => b.id - a.id); CFG = cfg;
+    V = await pagina("receber_vouchers", "id,cliente,empresa,loja,valor,data,pedido,obs,origem", "id").catch(() => null);
     T = t; C = new Map(c.map((x) => [x.id, x])); P = new Map(p.map((x) => [x.codigo, x])); K = k.sort((a, b) => b.em.localeCompare(a.em));
     atualizado = t.reduce((m, x) => (x.sincronizado_em > (m || "") ? x.sincronizado_em : m), null);
     NOMES = await nomesUsuarios([...new Set(K.map((x) => x.por))]);
@@ -83,6 +84,8 @@ export async function telaReceber(main) {
   const grupoDe = (cli) => C.get(cli)?.grupo || null;
   const membros = (g) => [...C.values()].filter((c) => c.grupo === g || c.id === g).map((c) => c.id);
   const nomeGrupo = (g) => nomeCli(g);
+  const credito = (cli) => (V || []).filter((v) => v.cliente === cli && (!f.emp || v.empresa === f.emp)).reduce((a, v) => a + +v.valor, 0);
+  const tagVoucher = (cli) => { const c = credito(cli); return c > 0 ? ` <span class="tag ok" title="Voucher (crédito) disponível no Volpe">voucher ${brl(c)}</span>` : ""; };
   const tagGrupo = (cli) => { const g = grupoDe(cli); return g ? ` <button class="link tag" data-grp="${g}" title="Grupo econômico (cadastro principal ${g})">grupo ${esc(nomeGrupo(g))}</button>` : ""; };
   const ultimoContato = (cli) => K.find((k) => k.cliente === cli);
 
@@ -112,7 +115,7 @@ export async function telaReceber(main) {
   function grafico(B) {
     const M = {}; for (const t of B) { const m = (t[f.base] || "").slice(0, 7); if (!m) continue; const a = (M[m] = M[m] || { r: 0, p: 0, a: 0 }); if (t.pagamento) a.r += +t.valor_pago || 0; else if (t.vencimento < hoje) a.a += +t.valor; else a.p += +t.valor; }
     const ks = Object.keys(M).sort().slice(-12); if (!ks.length) return '<p class="mute">Sem boletos no período.</p>';
-    const w = 1000, h = 300, pl = 64, pb = 34, pt = 26, cw = (w - pl - 10) / ks.length, mx = Math.max(...ks.map((k) => M[k].r + M[k].p + M[k].a)) * 1.1 || 1;
+    const w = 1000, h = 320, pl = 64, pb = 34, pt = 40, cw = (w - pl - 10) / ks.length, mx = Math.max(...ks.map((k) => M[k].r + M[k].p + M[k].a)) * 1.1 || 1;
     const y = (v) => pt + (mx - v) / mx * (h - pt - pb);
     let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Recebido, a vencer e atrasado por mês" style="display:block;font:12px Inter,sans-serif">`;
     for (let i = 0; i <= 4; i++) { const v = mx / 1.1 * i / 4; s += `<line x1="${pl}" x2="${w - 10}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e7ec"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#5b5f6b">${Math.round(v / 1000)} mil</text>`; }
@@ -126,7 +129,8 @@ export async function telaReceber(main) {
         acc += v;
       }
       { const tot = M[k].r + M[k].p + M[k].a, at = M[k].a / tot * 100;
-        s += `<text x="${x + bw / 2}" y="${y(tot) - 6}" text-anchor="middle" fill="${at >= 0.05 ? "#c62828" : "#5b5f6b"}" font-size="11" font-weight="600" paint-order="stroke" stroke="#fff" stroke-width="3">${at >= 0.05 ? at.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "% atrasado" : Math.round(tot / 1000) + " mil"}</text>`; }
+        s += `<text x="${x + bw / 2}" y="${y(tot) - 6}" text-anchor="middle" fill="#111" font-size="11.5" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="3"><title>Total gerado no mês: ${brl(tot)}</title>${(tot / 1000).toLocaleString("pt-BR", { maximumFractionDigits: tot < 10000 ? 1 : 0 })} mil</text>`;
+        if (at >= 0.05) s += `<text x="${x + bw / 2}" y="${y(tot) - 20}" text-anchor="middle" fill="#c62828" font-size="10.5" font-weight="600" paint-order="stroke" stroke="#fff" stroke-width="3">${at.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% atrasado</text>`; }
       s += `<text x="${x + bw / 2}" y="${h - pb + 18}" text-anchor="middle" fill="#5b5f6b">${MES[+k.slice(5) - 1]}/${k.slice(2, 4)}</text>`;
     });
     return s + "</svg>";
@@ -136,7 +140,7 @@ export async function telaReceber(main) {
     const at = B.filter((t) => situacao(t, hoje) === "atrasado");
     const top = (L, n = 5) => L.slice(0, n).map(([c, v]) => `<tr><td class="l" style="white-space:normal"><button class="link" style="text-align:left" data-cli="${c}">${esc(nomeCli(c))}</button> <span class="mute">${c}</span></td><td style="white-space:nowrap">${brl(v)}</td></tr>`).join("") || '<tr><td class="mute">Nenhum.</td></tr>';
     $("rCorpo").innerHTML = `
-<div class="card"><div class="ahead"><h2>Por mês (${f.base})</h2><div class="leg" style="margin:0"><span><i style="background:#1a7f4b"></i>Recebido</span><span><i style="background:#b86e00"></i>A vencer</span><span><i style="background:#c62828"></i>Atrasado</span></div></div><div style="margin-top:10px">${grafico(B)}</div></div>
+<div class="card"><div class="ahead"><h2>Por mês (${f.base}) · total gerado em cima de cada barra</h2><div class="leg" style="margin:0"><span><i style="background:#1a7f4b"></i>Recebido</span><span><i style="background:#b86e00"></i>A vencer</span><span><i style="background:#c62828"></i>Atrasado</span></div></div><div style="margin-top:10px">${grafico(B)}</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:16px">
   <div class="card"><h2>5 maiores compradores a prazo</h2><table class="nosort" style="width:100%;min-width:0;table-layout:fixed"><colgroup><col><col style="width:130px"></colgroup>${top(porCli(B))}</table></div>
   <div class="card"><h2>5 maiores devedores</h2><table class="nosort" style="width:100%;min-width:0;table-layout:fixed"><colgroup><col><col style="width:130px"></colgroup>${top(porCli(at))}</table></div>
@@ -172,7 +176,7 @@ export async function telaReceber(main) {
   <div class="scroll" style="margin-top:10px"><table id="rTab"><thead><tr><th class="l">Unidade</th><th class="l">Cliente</th><th class="l">Número</th><th class="l">Referência</th><th>Vencimento</th>${sub === "pago" ? "<th>Pagamento</th><th>Valor pago</th>" : "<th>Dias</th>"}<th>Valor</th>${sub !== "pago" ? '<th class="l">Último contato</th><th></th>' : ""}</tr></thead><tbody>${
       L.slice(0, lim).map((t) => {
         const d = diasEntre(t.vencimento, hoje), k = sub !== "pago" ? ultimoContato(t.cliente) : null;
-        return `<tr><td class="l">${esc(UNID[t.loja] || t.loja)}</td><td class="l"><button class="link" data-cli="${t.cliente}">${esc(nomeCli(t.cliente))}</button><div class="mute">Cód. ${t.cliente}${tagGrupo(t.cliente)}</div></td><td class="l">${esc(t.nrodoc || "")}</td><td class="l wrapcell" style="max-width:320px">${esc(t.referencia || "")}</td><td>${dmy(t.vencimento)}</td>${
+        return `<tr><td class="l">${esc(UNID[t.loja] || t.loja)}</td><td class="l"><button class="link" data-cli="${t.cliente}">${esc(nomeCli(t.cliente))}</button><div class="mute">Cód. ${t.cliente}${tagGrupo(t.cliente)}${sub !== "pago" ? tagVoucher(t.cliente) : ""}</div></td><td class="l">${esc(t.nrodoc || "")}</td><td class="l wrapcell" style="max-width:320px">${esc(t.referencia || "")}</td><td>${dmy(t.vencimento)}</td>${
           sub === "pago" ? `<td>${dmy(t.pagamento)}</td><td>${fmt(t.valor_pago)}${juros(t) ? `<div class="mute">+${fmt(juros(t))} juros</div>` : ""}</td>` : `<td>${sub === "atrasado" ? `<span class="tag ${d > 30 ? "hot" : "warn"}">${d} d</span>` : d === 0 ? "hoje" : `em ${-d} d`}</td>`
         }<td>${fmt(t.valor)}</td>${sub !== "pago" ? `<td class="l mute" style="font-size:13px">${k ? `${dmy(k.em.slice(0, 10))} · ${esc(k.tipo === "previsao" ? "previsão " + dmy(k.previsao) : k.tipo)}` : "–"}</td><td style="white-space:nowrap">
           <button type="button" data-cob="${t.id}" title="Mensagem de cobrança para o WhatsApp">💬 Cobrar</button>
@@ -235,6 +239,44 @@ export async function telaReceber(main) {
         return `<tr><td class="l">${c.id}</td><td class="l"><button class="link" data-cli="${c.id}">${esc(c.nome || c.razao || "")}</button><div class="mute">${esc([c.cidade, c.uf].filter(Boolean).join("/"))}${tagGrupo(c.id)}</div></td><td class="l">${esc(c.tabela || "–")}</td><td class="l">${esc(c.forma || "–")}</td><td>${+c.limite ? fmt(c.limite) : '<span class="mute">sem limite</span>'}</td><td>${ab ? fmt(ab) : "–"}</td><td class="${s.atrasado ? "neg" : ""}">${s.atrasado ? fmt(s.atrasado) : '<span class="tag ok">em dia</span>'}</td><td>${s.score ?? "–"}</td><td class="l">${s.score == null ? '<span class="mute">sem histórico</span>' : `<span class="tag ${RISCO[s.risco]}">${s.risco}</span>`}</td><td class="l">${c.bloqueado ? `<span class="tag hot" title="${esc(c.motivo_bloqueio || "")}">Bloqueado</span>` : '<span class="tag ok">Ativo</span>'}</td></tr>`; }).join("") || '<tr><td colspan="10" class="mute">Nenhum cliente.</td></tr>'}</tbody></table></div>
   <div class="mute" style="margin-top:6px">${L.length} clientes${L.length > lim ? ` (mostrando ${lim}; use a busca)` : ""}</div>
 </div>`;
+  }
+
+  /* ---------- vouchers (créditos dos clientes) ---------- */
+  function vouchersTela() {
+    if (V === null) { $("rCorpo").innerHTML = '<div class="card"><p class="mute">Os vouchers precisam do SQL 47 rodado no Supabase.</p></div>'; return; }
+    const prazo = (cli) => { const c = C.get(cli); return c && (+c.limite > 0 || (c.forma && !/VISTA/i.test(c.forma))); };
+    const base = V.filter((v) => (!f.emp || v.empresa === f.emp) && (!vEmp || v.loja === vEmp || (vEmp === "1" && ["1", "2", "6"].includes(v.loja))));
+    const porCli = new Map(); for (const v of base) { const a = porCli.get(v.cliente) || []; a.push(v); porCli.set(v.cliente, a); }
+    const soma = (L) => L.reduce((a, v) => a + +v.valor, 0), q = vBusca.trim().toLowerCase();
+    let L = [...porCli].map(([c, X]) => ({ c, X, v: soma(X), pz: prazo(c) }));
+    const totP = L.filter((x) => x.pz).reduce((a, x) => a + x.v, 0), totV = L.filter((x) => !x.pz).reduce((a, x) => a + x.v, 0);
+    if (vForma === "prazo") L = L.filter((x) => x.pz); else if (vForma === "vista") L = L.filter((x) => !x.pz);
+    if (q) L = L.filter((x) => [x.c, nomeCli(x.c), C.get(x.c)?.cnpj].join(" ").toLowerCase().includes(q));
+    L.sort((a, b) => b.v - a.v);
+    const card = (t, v, s2 = "") => `<div class="card kpi"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s2}</div></div>`;
+    $("rCorpo").innerHTML = `
+<div class="kpis" style="margin-bottom:16px">${card("Total em vouchers", brl(soma(base)), `${base.length} vouchers`)}${card("Clientes com voucher", porCli.size)}${card("Clientes a prazo", brl(totP), "boleto / limite")}${card("À vista / outros", brl(totV))}</div>
+<div class="card">
+  <div class="bar" style="flex-wrap:wrap;gap:8px">
+    <select id="vEmp" aria-label="Unidade"><option value="">Todas as unidades</option>${[["1", "Fortaleza"], ["7", "NextLab"], ["3", "Belém"], ["5", "Natal"]].map(([k, n]) => `<option value="${k}" ${vEmp === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <select id="vForma" aria-label="Forma"><option value="">Todas as formas</option><option value="prazo" ${vForma === "prazo" ? "selected" : ""}>A prazo</option><option value="vista" ${vForma === "vista" ? "selected" : ""}>À vista / outros</option></select>
+    <input id="vBusca" placeholder="Buscar por código ou nome…" value="${esc(vBusca)}" style="flex:1;min-width:220px">
+    ${podeExportar() ? '<button type="button" id="vExp" data-exp>Exportar planilha</button>' : ""}
+  </div>
+  <div class="mute" style="margin-top:6px;font-size:13px">Créditos lançados no Volpe (vouchers de devolução, dinheiro antecipado etc.) que ainda não foram usados. Clique no cliente para ver cada voucher.</div>
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th class="l">Unidade</th><th class="l">Código</th><th class="l">Cliente</th><th class="l">Forma de pagamento</th><th>Vouchers</th><th>Mais antigo</th><th>Em aberto (boletos)</th><th>Valor total</th></tr></thead><tbody>${
+      L.slice(0, 400).map(({ c, X, v }) => { const ab = T.filter((t) => t.cliente === c && !t.pagamento && t.doc === "BO").reduce((a, t) => a + +t.valor, 0); const ant = X.reduce((m, x) => (!m || (x.data && x.data < m) ? x.data : m), null);
+        return `<tr><td class="l">${[...new Set(X.map((x) => UNID[x.loja] || x.loja))].map((u) => `<span class="tag">${esc(u)}</span>`).join(" ")}</td><td class="l">${c}</td><td class="l"><button class="link" data-cli="${c}">${esc(nomeCli(c))}</button>${tagGrupo(c)}</td><td class="l">${esc(C.get(c)?.forma || "–")}</td><td>${X.length}</td><td>${dmy(ant)}</td><td class="${ab ? "neg" : ""}">${ab ? fmt(ab) : "–"}</td><td><b>${fmt(v)}</b></td></tr>`; }).join("") || '<tr><td colspan="8" class="mute">Nenhum voucher.</td></tr>'}</tbody>
+  ${L.length ? `<tfoot><tr><td colspan="7" class="l">${L.length} clientes</td><td>${fmt(L.reduce((a, x) => a + x.v, 0))}</td></tr></tfoot>` : ""}</table></div>
+</div>`;
+    $("vEmp").onchange = (e) => { vEmp = e.target.value; vouchersTela(); };
+    $("vForma").onchange = (e) => { vForma = e.target.value; vouchersTela(); };
+    $("vBusca").oninput = (e) => { vBusca = e.target.value; clearTimeout(main._tv); main._tv = setTimeout(() => { const p = e.target.selectionStart; vouchersTela(); const i = $("vBusca"); i.focus(); i.setSelectionRange(p, p); }, 250); };
+    if ($("vExp")) $("vExp").onclick = () => {
+      if (!window.XLSX) return alert("A planilha ainda está carregando. Tente de novo em alguns segundos.");
+      const lin = base.map((v) => ({ Unidade: UNID[v.loja] || v.loja, "Cód. cliente": v.cliente, Cliente: nomeCli(v.cliente), Forma: C.get(v.cliente)?.forma || "", Data: dmy(v.data), Pedido: v.pedido || "", Origem: v.obs || "", Valor: +v.valor }));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lin.length ? lin : [{ Aviso: "Sem vouchers" }]), "Vouchers"); XLSX.writeFile(wb, `Vouchers clientes ${hoje}.xlsx`);
+    };
   }
 
   /* ---------- lembretes por e-mail ---------- */
@@ -334,12 +376,14 @@ export async function telaReceber(main) {
   <div><div class="mute">Limite</div>${+c.limite ? brl(c.limite) : "sem limite a prazo"}${c.bloqueado ? ` · <span class="tag hot">Bloqueado</span> ${esc(c.motivo_bloqueio || "")}` : ""}</div>
   <div><div class="mute">Score</div>${S.score ?? "–"} ${S.score != null ? `<span class="tag ${RISCO[S.risco]}">${S.risco}</span>` : ""}<div class="mute" style="font-size:12px">${S.pagos} boletos pagos em 12 meses · ${S.emDia} em dia${S.mediaAtraso ? ` · atraso médio ${Math.round(S.mediaAtraso)} dias` : ""}</div></div>
   <div><div class="mute">Vendedor externo</div>${esc(c.vendedor_ext || "–")}</div>
+  <div><div class="mute">Voucher (crédito)</div>${(() => { const L = (V || []).filter((v) => v.cliente === id); return L.length ? `<b class="pos">${brl(L.reduce((a, v) => a + +v.valor, 0))}</b> <span class="mute">${L.length} voucher(s)</span>` : "–"; })()}</div>
 </div>
 ${c.nao_envia_cobranca ? '<p class="msg err">No Volpe este cliente está marcado para não receber cobrança.</p>' : ""}
 ${c.grupo ? grupoHtml(c.grupo, id) : ""}
 <h3>Em aberto (${ab.length})</h3>
 ${ab.length ? `<div class="bar" style="gap:8px;margin-bottom:8px"><button type="button" class="pri" data-cobcli="${id}">💬 Cobrar ${ab.filter((t) => situacao(t, hoje) === "atrasado").length ? "os atrasados" : "todos"}</button>${edita && CFG ? `<button type="button" data-mailcli="${id}">✉️ Enviar por e-mail</button>` : ""}</div>` : ""}
 <div class="scroll"><table class="nosort"><thead><tr><th class="l">Número</th><th class="l">Referência</th><th>Vencimento</th><th>Situação</th><th>Valor</th><th></th></tr></thead><tbody>${ab.map((t) => `<tr><td class="l">${esc(t.nrodoc || "")} <span class="mute">${esc(t.doc)}</span></td><td class="l wrapcell">${esc(t.referencia || "")}</td><td>${dmy(t.vencimento)}</td><td>${situacao(t, hoje) === "atrasado" ? `<span class="tag hot">${diasEntre(t.vencimento, hoje)} d</span>` : "a vencer"}</td><td>${fmt(t.valor)}</td><td style="white-space:nowrap"><button type="button" data-cob="${t.id}">💬</button>${t.linha ? `<button type="button" data-lin="${t.id}" title="Copiar linha digitável">📋</button>` : ""}${t.codbarras ? `<button type="button" data-pdf="${t.id}" title="Boleto em PDF">📄</button>` : ""}</td></tr>`).join("") || '<tr><td class="mute" colspan="6">Nada em aberto.</td></tr>'}</tbody></table></div>
+${(() => { const L = (V || []).filter((v) => v.cliente === id).sort((a, b) => (b.data || "").localeCompare(a.data || "")); return L.length ? `<h3 style="margin-top:16px">Vouchers disponíveis (${L.length})</h3><div class="scroll"><table class="nosort"><thead><tr><th>Data</th><th class="l">Unidade</th><th class="l">Origem</th><th>Pedido</th><th>Valor</th></tr></thead><tbody>${L.map((v) => `<tr><td>${dmy(v.data)}</td><td class="l">${esc(UNID[v.loja] || v.loja)}</td><td class="l wrapcell">${esc(v.obs || "")}</td><td>${v.pedido || "–"}</td><td>${fmt(v.valor)}</td></tr>`).join("")}</tbody></table></div>` : ""; })()}
 <h3 style="margin-top:16px">Últimos pagamentos</h3>
 <div class="scroll"><table class="nosort"><thead><tr><th class="l">Número</th><th>Vencimento</th><th>Pagamento</th><th>Dias</th><th>Valor pago</th></tr></thead><tbody>${pg.map((t) => { const d = diasEntre(t.vencimento, t.pagamento); return `<tr><td class="l">${esc(t.nrodoc || "")}</td><td>${dmy(t.vencimento)}</td><td>${dmy(t.pagamento)}</td><td>${d > 1 ? `<span class="tag warn">${d} d</span>` : '<span class="tag ok">em dia</span>'}</td><td>${fmt(t.valor_pago)}</td></tr>`; }).join("") || '<tr><td class="mute">Nenhum.</td></tr>'}</tbody></table></div>
 <h3 style="margin-top:16px">Histórico de cobrança</h3>
@@ -432,7 +476,7 @@ ${edita ? `<form id="rCtt" class="bar" style="flex-wrap:wrap;gap:8px;align-items
   function render() {
     for (const b of $("rAbas").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.a === aba));
     kpis();
-    if (aba === "painel") painel(); else if (aba === "boletos") boletosTela(); else if (aba === "lembretes") lembretesTela(); else clientesTela();
+    if (aba === "painel") painel(); else if (aba === "boletos") boletosTela(); else if (aba === "lembretes") lembretesTela(); else if (aba === "vouchers") vouchersTela(); else clientesTela();
   }
   const ler = () => { f = { emp: $("rEmp").value, ini: $("rIni").value, fim: $("rFim").value, base: $("rBase").value }; render(); };
   for (const id of ["rEmp", "rIni", "rFim", "rBase"]) $(id).onchange = ler;

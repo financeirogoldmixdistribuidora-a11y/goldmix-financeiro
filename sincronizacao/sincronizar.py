@@ -419,6 +419,15 @@ def coleta_receber_clientes():
                     'bloqueado': bool(r['bloq']), 'motivo_bloqueio': cl(r['motivo']), 'grupo': r.get('grupo'), 'vendedor_ext': cl(r['vend_ext']), 'nao_envia_cobranca': bool(r['nao_envia'])})
     return out
 
+def coleta_receber_vouchers():
+    out = []
+    for r in volpe(ler_sql('receber_vouchers.sql')):
+        lj = str(r['e'] or '').strip()
+        if lj not in EMP_FIS: continue
+        out.append({'id': r['id'], 'cliente': r['cli'], 'empresa': EMP_FIS[lj], 'loja': lj, 'valor': round(float(r['valor'] or 0), 2), 'data': _d(r['data']),
+                    'pedido': r['pedido'], 'obs': cl(r['obs']), 'origem': cl(r['origem']), 'incluido_em': cl(r['incl']), 'incluido_por': r['owner']})
+    return out
+
 def coleta_receber_parcob():
     return [{'codigo': cl(r['cod']), 'nome': cl(r['nome']), 'cedente': cl(r['cedente']), 'cnpj': cl(r['cnpj']), 'banco': cl(r['banco']), 'digito_banco': cl(r['dig']),
              'agencia': cl(r['agencia']), 'conta': cl(r['conta']), 'digito_conta': cl(r['digconta']), 'carteira': cl(r['carteira']),
@@ -437,6 +446,15 @@ def rodar_receber(completa, st, mudou, forcar=False):
             t = coleta_receber_titulos(); h = hsh(t)
             if forcar or completa or st.get('receber') != h:
                 _substituir('receber_titulos', 'id', t); st['receber'] = h; mudou.append(f'receber_titulos: {len(t)} linhas')
+            try:
+                v = coleta_receber_vouchers(); h = hsh(v)
+                if forcar or completa or st.get('receber_vou') != h:
+                    ts = agora(); rows = [dict(r, sincronizado_em=ts) for r in v]
+                    for i in range(0, len(rows), 500): api('POST', 'receber_vouchers?on_conflict=id', rows[i:i+500], 'resolution=merge-duplicates')
+                    api('DELETE', 'receber_vouchers?sincronizado_em=lt.' + urllib.parse.quote(ts))   # voucher usado (baixado) sai da lista
+                    st['receber_vou'] = h; mudou.append(f'receber_vouchers: {len(v)} linhas')
+            except Exception as ex:   # sem o SQL 47 ainda: não atrapalha os títulos
+                registrar_local(f'ERRO receber_vouchers {ex}')
         if forcar or completa:
             c = coleta_receber_clientes(); h = hsh(c)
             if forcar or st.get('receber_cli') != h:
