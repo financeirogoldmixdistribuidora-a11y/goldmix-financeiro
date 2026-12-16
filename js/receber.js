@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216164538";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216164538";
-import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216164538";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261216165518";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261216165518";
+import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261216165518";
 
 /* Contas a receber · Cobrança — substitui o sistema de cobrança do Lucas Sousa.
    Dados do Volpe (receber_titulos, receber_clientes, receber_parcob) + histórico de cobrança feito aqui (receber_contatos).
@@ -51,7 +51,8 @@ export async function telaReceber(main) {
   async function carregar() {
     const [t, c, p, k] = await Promise.all([
       pagina("receber_titulos", "id,empresa,loja,cliente,doc,nrodoc,referencia,emissao,venc_original,vencimento,pagamento,valor,valor_pago,conta,parcob,nosso_numero,linha,codbarras,incluido_em,sincronizado_em", "id"),
-      pagina("receber_clientes", "id,nome,razao,cnpj,ie,cidade,uf,endereco,bairro,cep,fone,fone_cob,email,contato_cob,limite,forma_cod,forma,tabela,bloqueado,motivo_bloqueio,vendedor_ext,nao_envia_cobranca,grupo", "id"),
+      pagina("receber_clientes", "id,nome,razao,cnpj,ie,cidade,uf,endereco,bairro,cep,fone,fone_cob,email,contato_cob,limite,forma_cod,forma,tabela,bloqueado,motivo_bloqueio,vendedor_ext,nao_envia_cobranca,grupo", "id")
+        .catch(() => pagina("receber_clientes", "id,nome,razao,cnpj,ie,cidade,uf,endereco,bairro,cep,fone,fone_cob,email,contato_cob,limite,forma_cod,forma,tabela,bloqueado,motivo_bloqueio,vendedor_ext,nao_envia_cobranca", "id")), // antes do SQL 46
       pagina("receber_parcob", "*", "codigo"),
       pagina("receber_contatos", "id,cliente,titulos,tipo,texto,previsao,por,em", "id", (q) => q.gte("em", new Date(Date.now() - 180 * 864e5).toISOString())),
     ]);
