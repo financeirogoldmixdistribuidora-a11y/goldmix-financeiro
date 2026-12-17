@@ -1,4 +1,4 @@
-import { sb } from "./app.js?v=20261216172658";
+import { sb } from "./app.js?v=20261217130612";
 
 /* Botão "Atualizar agora": pede ao servidor de sincronização que busque de novo no Volpe só o que a página usa.
    O site não fala com o Volpe: grava um pedido (rpc pedir_atualizacao); o servidor confere os pedidos a cada volta
@@ -15,7 +15,7 @@ export const ALVOS = {
   fiscal_apuracao: ["fiscal_apuracao"],
   atendimento: ["lab"],
   cobranca: ["lab"],
-  receber: ["receber"],
+  receber: ["receber"], projetos: ["titulos", "pagos"], atividades: ["atividades"],
 };
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));

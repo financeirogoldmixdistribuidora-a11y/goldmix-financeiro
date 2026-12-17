@@ -9,7 +9,7 @@ Uso:
                                           · títulos em aberto, baixas dos últimos 3 dias, caixas internos, vendas de hoje e laboratório (30 dias): 30 min
                                           · botão "Atualizar agora" das páginas: o servidor confere os pedidos a cada volta (~1 min)
                                           · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias,
-                                            apuração fiscal (mês anterior + atual) e compras nacionais (planilha de XML)
+                                            apuração fiscal (mês anterior + atual), compras nacionais (planilha de XML) e atividades do financeiro
                                           · uma vez por dia, a partir das 18h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
                                             percentual dos clientes, histórico da apuração fiscal (as consultas mais pesadas, fora do horário de uso do ERP)
 Lê as credenciais do arquivo .env desta pasta."""
@@ -328,6 +328,7 @@ def rodar(completa, st):
     rodar_fiscal(completa, st, mudou)
     rodar_fiscal_apuracao(completa, st, mudou)
     rodar_receber(completa, st, mudou)
+    rodar_atividades(completa, st, mudou)
     t = coleta_titulos() if completa or vez(st, 'titulos_ts', A_CADA) else None; h = hsh(t) if t is not None else None
     if t is not None and (completa or st.get('titulos') != h):
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
@@ -464,6 +465,30 @@ def rodar_receber(completa, st, mudou, forcar=False):
         log('receber', 0, False, str(ex)); registrar_local(f'ERRO receber {ex}')
         if forcar: raise
 
+# ---------- atividades do financeiro (SQL 50) ----------
+def coleta_atividades(ini='2025-01-01'):
+    ag = {}
+    for r in volpe(ler_sql('atividades_volpe.sql').replace('{INI}', ini)):
+        emp = EMP_FIS.get(str(r['loja'] or '').strip(), '')
+        k = (r['mes'] + '-01', int(r['usuario']), r['metrica'], emp)
+        q, v = ag.get(k, (0, 0.0)); ag[k] = (q + int(r['qtd'] or 0), v + float(r['valor'] or 0))
+    return [{'mes': k[0], 'usuario': k[1], 'metrica': k[2], 'empresa': k[3], 'qtd': q, 'valor': round(v, 2)} for k, (q, v) in ag.items()]
+
+def rodar_atividades(completa, st, mudou, forcar=False):
+    """Contagem mensal de lançamentos e baixas por usuário do Volpe: na carga completa (2 h) e no botão."""
+    if not (forcar or completa): return
+    try:
+        a = coleta_atividades(); h = hsh(a)
+        if forcar or st.get('atividades') != h:
+            _substituir('atividades_volpe', 'mes,usuario,metrica,empresa', a); st['atividades'] = h; mudou.append(f'atividades_volpe: {len(a)} linhas')
+            u = [{'id': r['id'], 'login': cl(r['login']), 'nome': cl(r['nome'])} for r in volpe(ler_sql('atividades_usuarios.sql'))]
+            ts = agora(); api('POST', 'atividades_usuarios?on_conflict=id', [dict(r, sincronizado_em=ts) for r in u], 'resolution=merge-duplicates')
+    except Exception as ex:
+        if '404' in str(ex) or 'atividades_volpe' in str(ex) and 'exist' in str(ex):
+            if not st.get('aviso_ativ'): registrar_local('atividades: falta rodar o SQL 50 no Supabase'); st['aviso_ativ'] = True
+        else: log('atividades', 0, False, str(ex)); registrar_local(f'ERRO atividades {ex}')
+        if forcar: raise
+
 # ---------- botão "Atualizar agora" das páginas (tabela atualizar_pedidos, SQL 44) ----------
 def _ini_mes_anterior():
     d = datetime.date.today().replace(day=1); return (d - datetime.timedelta(days=1)).replace(day=1).isoformat()
@@ -496,7 +521,10 @@ def _at_lab(mudou):
 def _at_receber(mudou):
     st = carregar_estado(); rodar_receber(False, st, mudou, forcar=True); salvar_estado(st)
 
-ATUALIZAR = {'receber': _at_receber, 'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
+def _at_atividades(mudou):
+    st = carregar_estado(); rodar_atividades(False, st, mudou, forcar=True); salvar_estado(st)
+
+ATUALIZAR = {'atividades': _at_atividades, 'receber': _at_receber, 'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
 
 _aviso_pedidos = False
 
