@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, VER_COMO } from "./app.js?v=20261217154217";
-import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261217154217";
+import { sb, ctx, podeVer, VER_COMO } from "./app.js?v=20261217161655";
+import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261217161655";
 
 /* Atividades do financeiro (SQL 50): quanto cada pessoa lança e baixa no Volpe, mês a mês, e o que faz aqui no sistema.
    Volpe: atividades_volpe (o servidor grava a cada 2 h). Sistema: atividades_sistema() (OS, cobranças, pedidos dos diretores).

@@ -570,3 +570,15 @@ tr.subtot td{background:#f4f5fb}
 /* solicitação de boletos */
 .nGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .nGrid input,.nGrid select,.nGrid textarea{width:100%;box-sizing:border-box;min-width:0}
+/* ajuda "i" e tutorial */
+.ajudai{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-height:0;padding:0;margin-left:8px;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:#6b7280;font:italic 700 12px/1 Georgia,serif;cursor:pointer;vertical-align:middle;opacity:.75}
+.ajudai:hover,.ajudai:focus-visible{opacity:1;color:var(--navy);background:#fff}
+header.hero .ajudai{color:#fff}header.hero .ajudai:hover{color:var(--navy)}
+.ajudab{position:absolute;z-index:3000;background:#fff;color:#1b1d24;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,40,.18);padding:12px 14px;font-size:14px;line-height:1.5;font-weight:400;text-transform:none;letter-spacing:0}
+.ajudah{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;color:var(--navy)}
+.ajudah button{border:0;background:none;font-size:20px;min-height:0;padding:0 4px;cursor:pointer;color:#6b7280}
+.tutov{position:fixed;inset:0;z-index:4000}
+.tutfoco{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,30,.55);transition:all .2s;pointer-events:none;outline:2px solid #fff}
+.tutcard{position:fixed;background:#fff;border-radius:12px;padding:16px 18px;box-shadow:0 12px 34px rgba(0,0,0,.25);max-height:80vh;overflow:auto}
+.tutcard h3{margin:2px 0 6px;color:var(--navy)}.tutcard ul{margin:6px 0 0;padding-left:18px}.tutcard li{margin:3px 0}
+.tutpasso{font-size:12px}

@@ -1,35 +1,37 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261217154217";
-import { $, esc, ymd } from "./util.js?v=20261217154217";
-import { telaPagamentos } from "./pagamentos.js?v=20261217154217";
-import { telaAdmin } from "./admin.js?v=20261217154217";
-import { telaFluxo } from "./fluxo.js?v=20261217154217";
-import { telaContas } from "./contas.js?v=20261217154217";
-import { telaSugestoes } from "./sugestoes.js?v=20261217154217";
-import { telaEndiv } from "./endiv.js?v=20261217154217";
-import { telaFechamento } from "./fechamento.js?v=20261217154217";
-import { telaDre } from "./dre.js?v=20261217154217";
-import { telaAtendimento } from "./atendimento.js?v=20261217154217";
-import { telaCobranca } from "./cobranca.js?v=20261217154217";
-import { telaResumo } from "./resumo.js?v=20261217154217";
-import { avisarAprovacoes } from "./aprovacoes.js?v=20261217154217";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261217154217";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261217154217";
-import { abrirBusca } from "./busca.js?v=20261217154217";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261217154217";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261217154217";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261217154217";
-import { telaCredito, veCredito } from "./credito.js?v=20261217154217";
-import { telaManuais } from "./manuais.js?v=20261217154217";
-import { atualizarAlertas } from "./alertas.js?v=20261217154217";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261217154217";
-import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261217154217";
-import { colocarBotao } from "./atualizar.js?v=20261217154217";
-import { telaReceber, veReceber } from "./receber.js?v=20261217154217";
-import { telaBoletosSol, veBoletosSol } from "./boletos_sol.js?v=20261217154217";
-import { telaProjetos, veProjetos } from "./projetos.js?v=20261217154217";
-import { telaAtividades, veAtividades } from "./atividades.js?v=20261217154217";
-import { telaSegmentos, veSegmentos } from "./segmentos.js?v=20261217154217";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261217161655";
+import { $, esc, ymd } from "./util.js?v=20261217161655";
+import { telaPagamentos } from "./pagamentos.js?v=20261217161655";
+import { telaAdmin } from "./admin.js?v=20261217161655";
+import { telaFluxo } from "./fluxo.js?v=20261217161655";
+import { telaContas } from "./contas.js?v=20261217161655";
+import { telaSugestoes } from "./sugestoes.js?v=20261217161655";
+import { telaEndiv } from "./endiv.js?v=20261217161655";
+import { telaFechamento } from "./fechamento.js?v=20261217161655";
+import { telaDre } from "./dre.js?v=20261217161655";
+import { telaAtendimento } from "./atendimento.js?v=20261217161655";
+import { telaCobranca } from "./cobranca.js?v=20261217161655";
+import { telaResumo } from "./resumo.js?v=20261217161655";
+import { avisarAprovacoes } from "./aprovacoes.js?v=20261217161655";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261217161655";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261217161655";
+import { abrirBusca } from "./busca.js?v=20261217161655";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261217161655";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261217161655";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261217161655";
+import { telaCredito, veCredito } from "./credito.js?v=20261217161655";
+import { telaManuais } from "./manuais.js?v=20261217161655";
+import { atualizarAlertas } from "./alertas.js?v=20261217161655";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261217161655";
+import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261217161655";
+import { colocarBotao } from "./atualizar.js?v=20261217161655";
+import { telaReceber, veReceber } from "./receber.js?v=20261217161655";
+import { ligarAjuda } from "./ajuda.js?v=20261217161655";
+import { oferecerTutorial, iniciarTutorial } from "./tutorial.js?v=20261217161655";
+import { telaBoletosSol, veBoletosSol } from "./boletos_sol.js?v=20261217161655";
+import { telaProjetos, veProjetos } from "./projetos.js?v=20261217161655";
+import { telaAtividades, veAtividades } from "./atividades.js?v=20261217161655";
+import { telaSegmentos, veSegmentos } from "./segmentos.js?v=20261217161655";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -174,7 +176,7 @@ function casca(atual) {
       <div class="sideNav" id="sideNav">
         ${ctx.perfil.admin || ["pagamentos", "contas", "fluxo", "fechamento"].some((m) => podeVer(m)) ? '<form class="busca" id="fBusca" role="search"><input type="search" id="iBusca" placeholder="Buscar pagamento…" aria-label="Buscar fornecedor, documento ou valor" title="Fornecedor, documento, referência ou valor (atalho: Ctrl+K)"></form>' : ""}
         <nav>${menu(links, atual, ico)}</nav>
-        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : botaoNotif()}${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bSair">Sair</button></div>
+        <div class="who"><div class="nm">${esc(ctx.perfil.nome)}</div><div class="ver" title="Versão do sistema aberta neste navegador">versão ${esc((new URL(import.meta.url).searchParams.get("v") || "dev").slice(4, 12).replace(/^(\d\d)(\d\d)(\d\d)(\d\d)/, "$2/$1 $3:$4"))}</div>${VER_COMO ? "" : botaoNotif()}${VER_COMO ? "" : '<button id="bSenha">Trocar senha</button>'}<button id="bTour" title="Tour rápido pelo menu">Ver tutorial</button><button id="bSair">Sair</button></div>
       </div>
     </aside>
     <main id="main"></main></div>${VER_COMO ? `<div class="vercomo" role="status">👁 Você está vendo o sistema como <b>${esc(ctx.perfil.nome)}</b> — só o que essa pessoa vê. Somente leitura. <button type="button" id="bSairVC">Voltar para o meu acesso</button></div>` : ""}`;
@@ -182,6 +184,7 @@ function casca(atual) {
   if ($("fBusca")) $("fBusca").onsubmit = (e) => { e.preventDefault(); abrirBusca($("iBusca").value); };
   $("bSair").onclick = async () => { sessionStorage.removeItem("ver_como"); await sb.auth.signOut(); location.hash = ""; location.reload(); };
   if ($("bSenha")) $("bSenha").onclick = () => trocarSenha(false);
+  $("bTour").onclick = () => iniciarTutorial(ctx.user.id);
   // abrir um grupo fecha os outros (o menu não cresce além da tela)
   for (const d of document.querySelectorAll("nav details.grupo")) d.addEventListener("toggle", () => {
     if (d.open) for (const o of document.querySelectorAll("nav details.grupo[open]")) if (o !== d) o.open = false;
@@ -198,6 +201,8 @@ function rota() {
   if (!ok[r]) r = ["resumo", "pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre", "segmentos", "solicitacoes", "vouchers", "credito", "boletos_sol", "atendimento", "cobranca", "comentarios", "caixa", "prestacao", "fiscal", "fiscal_apuracao", "projetos", "atividades", "sugestoes", "manuais", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
+  ligarAjuda();
+  if (!VER_COMO) oferecerTutorial(ctx.user.id, ctx.perfil.nome);
   carregarAbertos().catch(() => {});
   avisarAprovacoes().catch(() => {}); // ao abrir o sistema: aprovações pendentes para quem aprova
   contarSugestoes();
