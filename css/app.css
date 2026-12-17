@@ -539,3 +539,10 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 .cotForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px;align-items:end}
 .cotForm input{width:100%;box-sizing:border-box;min-width:0}
 .cotrow td,.cotrow th{white-space:normal}.cotrow input{text-align:left}.cot td.wrapcell{min-width:110px}
+/* Segmentos e despesas fixas (SQL 52) */
+tr.subtot td{background:#f4f5fb}
+#fxEvo td,#fxEvo th{padding:6px 7px;font-size:13px}
+#fxSeg tr.subcard td{padding-left:inherit}
+#sTab td,#sTab th{padding:6px 8px;font-size:13px}#sTab td.wrapcell{min-width:220px;max-width:420px}
+#sTab .seg3 button{min-height:30px;padding:2px 10px;font-size:13px}
+#sBarra .filters{flex:1;align-items:center}

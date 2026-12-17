@@ -1,7 +1,8 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261217133427";
-import { CARD } from "./config.js?v=20261217133427";
-import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261217133427";
-import { botaoCmt } from "./comentarios.js?v=20261217133427";
+import { sb, empresasVisiveis } from "./app.js?v=20261217141151";
+import { CARD } from "./config.js?v=20261217141151";
+import { $, esc, fmt, brl, mil, ymd, dmy, short, ehIntercompany, parcela, porTitulo } from "./util.js?v=20261217141151";
+import { botaoCmt } from "./comentarios.js?v=20261217141151";
+import { criarFixas } from "./contas_fixas.js?v=20261217141151";
 
 /* Contas a pagar — como a página do BI: filtros de ano, mês e status (pendente / pago / todos).
    Pendentes vêm de titulos_pagar (valor original, sem juros de prorrogação);
@@ -39,6 +40,7 @@ export async function telaContas(main) {
 
 <section class="band"><div class="wrap card"><h2 id="tPerT">Por mês e empresa</h2><div class="scroll"><table id="tPer"></table></div></div></section>
 <section class="band" style="padding-top:0"><div class="wrap card"><h2>Por segmento e empresa</h2><div class="scroll"><table id="tSeg"></table></div></div></section>
+<section class="band" style="padding-top:0"><div class="wrap card" id="cFixas"></div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap card">
   <div class="ahead"><h2>Títulos</h2><input id="cBusca" placeholder="Buscar fornecedor, referência ou segmento" style="width:min(380px,100%)" aria-label="Buscar"></div>
@@ -46,6 +48,7 @@ export async function telaContas(main) {
   <div class="bar" id="cMais"></div>
 </div></section>`;
 
+  const fixas = criarFixas($("cFixas"));
   const per = () => {
     if (mes) { const ini = `${ano}-${String(mes).padStart(2, "0")}-01`; const fim = ymd(new Date(ano, mes, 0)); return [ini, fim]; }
     return [`${ano}-01-01`, `${ano}-12-31`];
@@ -67,11 +70,11 @@ export async function telaContas(main) {
     const [ini, fim] = per();
     ALTER = await status_().catch(() => null);
     const [a, b] = await Promise.all([
-      todas("titulos_pagar", "id,volpe_id,vencimento,empresa,seg_pai,tipo_doc,documento,fornecedor,referencia,valor", ini, fim),
-      todas("titulos_pagos", "rateio_id,volpe_id,vencimento,pagamento,empresa,seg_pai,tipo_doc,documento,fornecedor,referencia,valor,valor_pago", ini, fim),
+      todas("titulos_pagar", "id,volpe_id,vencimento,empresa,seg_pai,segmento,seg_cod,tipo_doc,documento,fornecedor,referencia,valor", ini, fim),
+      todas("titulos_pagos", "rateio_id,volpe_id,vencimento,pagamento,empresa,seg_pai,segmento,seg_cod,tipo_doc,documento,fornecedor,referencia,valor,valor_pago", ini, fim),
     ]);
-    PEND = a.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pend", id: t.volpe_id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
-    PAGO = b.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pago", id: t.volpe_id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
+    PEND = a.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pend", id: t.volpe_id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: null, e: t.empresa, s: t.seg_pai || "(sem segmento)", sg: t.segmento || "", sc: String(t.seg_cod || "").trim(), f: t.fornecedor || "", r: t.referencia || "", x: +t.valor, xo: +t.valor }));
+    PAGO = b.map((t) => ({ ic: ehIntercompany(t.referencia), st: "pago", id: t.volpe_id, d: t.tipo_doc || "", pc: parcela(t.documento), v: t.vencimento, p: t.pagamento, e: t.empresa, s: t.seg_pai || "(sem segmento)", sg: t.segmento || "", sc: String(t.seg_cod || "").trim(), f: t.fornecedor || "", r: t.referencia || "", x: +(t.valor_pago || t.valor), xo: +t.valor }));
   }
 
   function render() {
@@ -107,6 +110,7 @@ export async function telaContas(main) {
     }
     $("tPer").innerHTML = L.length ? cab(mes ? "Semana" : "Mês") + `<tbody>${grupos.map(([r, arr]) => linha(r, arr)).join("")}</tbody>` + rod : `<tbody><tr><td class="mute">Nada no período.</td></tr></tbody>`;
     const segs = [...new Set(L.map((t) => t.s))].map((sg) => [sg, L.filter((t) => t.s === sg)]).sort((x, y) => soma(y[1]) - soma(x[1]));
+    fixas.render({ L, E, comInter, ano, mes, hoje }).catch((e) => { $("fxBase").textContent = "Não foi possível montar a análise: " + (e.message || e); });
     $("tSeg").innerHTML = L.length ? cab("Segmento") + `<tbody>${segs.map(([sg, arr]) => linha(esc(sg), arr)).join("")}</tbody>` + rod : `<tbody><tr><td class="mute">Nada no período.</td></tr></tbody>`;
 
     const q = busca.trim().toUpperCase();
