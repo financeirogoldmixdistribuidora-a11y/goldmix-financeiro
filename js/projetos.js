@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261217141151";
-import { $, esc, fmt, brl, ymd, dmy, when, parse, short } from "./util.js?v=20261217141151";
-import { cronograma, resumo, sugerirCodigo, codigoValido } from "./projetos_calc.js?v=20261217141151";
+import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261217142410";
+import { $, esc, fmt, brl, ymd, dmy, when, parse, short } from "./util.js?v=20261217142410";
+import { cronograma, resumo, sugerirCodigo, codigoValido } from "./projetos_calc.js?v=20261217142410";
 
 /* Projetos · Planejamento e orçamento (SQL 49)
    O gestor cadastra o projeto (código próprio, ex.: FENOP27) com os itens de custo e as datas de pagamento → envia →

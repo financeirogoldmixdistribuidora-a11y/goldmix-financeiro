@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261217141151";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261217141151";
-import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261217141151";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261217142410";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261217142410";
+import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261217142410";
 
 /* Contas a receber · Cobrança — substitui o sistema de cobrança do Lucas Sousa.
    Dados do Volpe (receber_titulos, receber_clientes, receber_parcob) + histórico de cobrança feito aqui (receber_contatos).
@@ -10,6 +10,15 @@ const EMPS = [["", "Todas"], ["FOR", "Fortaleza"], ["LAB", "NextLab"], ["BEL", "
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const pct = (v) => (isFinite(v) ? (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : "–");
 const RISCO = { Baixo: "ok", Moderado: "warn", Alto: "hot" };
+const svg = (d) => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICO = {
+  alerta: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
+  relogio: svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+  ok: svg('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'),
+  copiar: svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+  planilha: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M10 9H8"/>'),
+  baixar: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>'),
+};
 
 export const veReceber = () => podeVer("receber");
 
@@ -158,19 +167,19 @@ export async function telaReceber(main) {
     const noPer = (t) => sub !== "pago" || noFiltro(t);
     const q = busca.trim().toLowerCase();
     const L = base.filter((t) => situacao(t, hoje) === sub && noPer(t) && (!q || [nomeCli(t.cliente), t.cliente, t.nrodoc, t.referencia].join(" ").toLowerCase().includes(q)));
-    L.sort((a, b) => (sub === "pago" ? (b.pagamento || "").localeCompare(a.pagamento || "") : a.vencimento.localeCompare(b.vencimento)));
+    // atrasados: vencimento mais recente primeiro · pendentes: o próximo a vencer primeiro · pagos: pagamento mais recente primeiro
+    L.sort((a, b) => (sub === "pago" ? (b.pagamento || "").localeCompare(a.pagamento || "") : sub === "atrasado" ? b.vencimento.localeCompare(a.vencimento) || a.cliente - b.cliente : a.vencimento.localeCompare(b.vencimento)));
     return { L, n: (s) => base.filter((t) => situacao(t, hoje) === s && (s !== "pago" || noFiltro(t))).length };
   }
   function boletosTela() {
     const { L, n } = listaBoletos(), lim = 400;
     $("rCorpo").innerHTML = `
 <div class="card">
-  <div class="bar" style="flex-wrap:wrap;gap:8px;align-items:center">
-    <div class="seg3">${[["atrasado", "Atrasados"], ["aberto", "A vencer"], ["pago", "Pagos"]].map(([k, t]) => `<button type="button" data-sub="${k}" aria-pressed="${sub === k}">${t} (${n(k)})</button>`).join("")}</div>
+  <div class="subtabs" role="tablist">${[["atrasado", "Atrasados", ICO.alerta], ["aberto", "Pendentes", ICO.relogio], ["pago", "Pagos", ICO.ok]].map(([k, t, i]) => `<button type="button" role="tab" data-sub="${k}" aria-pressed="${sub === k}" aria-selected="${sub === k}">${i}${t} (${n(k).toLocaleString("pt-BR")})</button>`).join("")}</div>
+  <div class="bar listbar">
+    <input id="rBusca" placeholder="Buscar por cliente, número ou referência…" value="${esc(busca)}">
     <select id="rDoc" aria-label="Tipo de título"><option value="BO" ${docF === "BO" ? "selected" : ""}>Boletos</option><option value="OUT" ${docF !== "BO" ? "selected" : ""}>Outros (PIX, cartão)</option></select>
-    <input id="rBusca" placeholder="Buscar cliente, código, número ou referência…" value="${esc(busca)}" style="flex:1;min-width:220px">
-    ${sub !== "pago" ? `<span class="mute">Copiar lista:</span><button type="button" data-lista="completa">Completa</button><button type="button" data-lista="resumida">Resumida</button><button type="button" data-lista="comercial">Comercial</button><button type="button" data-lista="gerencial">Gerencial</button>` : ""}
-    ${podeExportar() ? '<button type="button" id="rExp" data-exp>Exportar planilha</button>' : ""}
+    ${sub !== "pago" ? [["completa", "Lista Completa", ICO.copiar], ["comercial", "Lista Comercial", ICO.copiar], ["resumida", "Lista Resumida", ICO.copiar], ["gerencial", "Lista Gerencial", ICO.planilha]].map(([k, t, i]) => `<button type="button" class="lbtn" data-lista="${k}" title="Copiar a ${t.toLowerCase()} para colar no WhatsApp">${i}${t}</button>`).join("") : ""}
   </div>
   <div class="msg" id="rMsg"></div>
   <div class="scroll" style="margin-top:10px"><table id="rTab"><thead><tr><th class="l">Unidade</th><th class="l">Cliente</th><th class="l">Número</th><th class="l">Referência</th><th>Vencimento</th>${sub === "pago" ? "<th>Pagamento</th><th>Valor pago</th>" : "<th>Dias</th>"}<th>Valor</th>${sub !== "pago" ? "<th></th>" : ""}</tr></thead><tbody>${
@@ -184,6 +193,7 @@ export async function telaReceber(main) {
           ${t.codbarras ? `<button type="button" data-pdf="${t.id}" title="Baixar o boleto em PDF" aria-label="Boleto em PDF">📄</button>` : ""}</td>` : ""}</tr>`;
       }).join("") || `<tr><td colspan="10" class="mute">Nenhum título.</td></tr>`}</tbody>
   ${L.length ? `<tfoot><tr><td colspan="6" class="l">${L.length} títulos${L.length > lim ? ` (mostrando ${lim})` : ""}</td><td>${sub === "pago" ? fmt(L.reduce((a, t) => a + (+t.valor_pago || 0), 0)) : ""}</td><td>${fmt(L.reduce((a, t) => a + +t.valor, 0))}</td>${sub !== "pago" ? "<td></td>" : ""}</tr></tfoot>` : ""}</table></div>
+  ${podeExportar() ? `<div class="bar" style="justify-content:flex-end"><button type="button" class="lbtn" id="rExp" data-exp>${ICO.baixar}Exportar planilha</button></div>` : ""}
 </div>`;
   }
 
@@ -194,7 +204,12 @@ export async function telaReceber(main) {
     if (tipo === "completa") return `*${cab}* – ${dt}\n\n` + L.map((t) => `${nomeCli(t.cliente)} (${t.cliente}) · ${UNID[t.loja] || t.loja}\nNº ${t.nrodoc} · venc. ${dmy(t.vencimento)}${sub === "atrasado" ? ` (${diasEntre(t.vencimento, hoje)} dias)` : ""} · ${brl(t.valor)}\n${t.referencia || ""}`).join("\n\n") + `\n\n*Total:* ${brl(soma(L))} (${L.length} boletos)`;
     const porCli = new Map(); for (const t of L) { const a = porCli.get(t.cliente) || []; a.push(t); porCli.set(t.cliente, a); }
     const cl = [...porCli].sort((a, b) => soma(b[1]) - soma(a[1]));
-    if (tipo === "resumida") return `*${cab}* – ${dt}\n\n` + cl.map(([c, X]) => `${nomeCli(c)} (${c}): ${X.length} boleto(s) · ${brl(soma(X))}${sub === "atrasado" ? ` · maior atraso ${Math.max(...X.map((t) => diasEntre(t.vencimento, hoje)))} dias` : ""}`).join("\n") + `\n\n*Total:* ${brl(soma(L))}`;
+    if (tipo === "resumida") { // sem valores: unidade — cliente (código), um por linha
+      const ord = ["Fortaleza", "NextLab", "Belém", "Natal"], vis = new Map();
+      for (const t of L) { const u = UNID[t.loja] || t.loja; vis.set(u + "|" + t.cliente, [u, t.cliente]); }
+      const lin = [...vis.values()].sort((a, b) => ((ord.indexOf(a[0]) + 1 || 9) - (ord.indexOf(b[0]) + 1 || 9)) || nomeCli(a[1]).localeCompare(nomeCli(b[1])));
+      return `RELAÇÃO DE BOLETOS ${sub === "atrasado" ? "EM ATRASO" : "PENDENTES"} — ${dt}\n\n` + lin.map(([u, c]) => `${u} — ${nomeCli(c)} (${c})`).join("\n");
+    }
     if (tipo === "comercial") {
       const porV = new Map(); for (const [c, X] of cl) { const v = C.get(c)?.vendedor_ext || "Sem vendedor"; const a = porV.get(v) || []; a.push([c, X]); porV.set(v, a); }
       return `*${cab} POR VENDEDOR* – ${dt}\n` + [...porV].map(([v, Y]) => `\n*Vendedor ${v}*\n` + Y.map(([c, X]) => `• ${nomeCli(c)} (${c}): ${brl(soma(X))}`).join("\n")).join("\n");
@@ -244,37 +259,39 @@ export async function telaReceber(main) {
   /* ---------- vouchers (créditos dos clientes) ---------- */
   function vouchersTela() {
     if (V === null) { $("rCorpo").innerHTML = '<div class="card"><p class="mute">Os vouchers precisam do SQL 47 rodado no Supabase.</p></div>'; return; }
-    const prazo = (cli) => { const c = C.get(cli); return c && (+c.limite > 0 || (c.forma && !/VISTA/i.test(c.forma))); };
+    // ciclo pela forma de pagamento do Volpe: "S - …" semanal, "Q - …" quinzenal, "M - …" mensal; o resto (À VISTA - ANTECIPADO…) à vista/outros
+    const ciclo = (cli) => { const m = /^\s*([SQM])\s*-/i.exec(C.get(cli)?.forma || ""); return m ? { S: "semanal", Q: "quinzenal", M: "mensal" }[m[1].toUpperCase()] : "vista"; };
     const base = V.filter((v) => (!f.emp || v.empresa === f.emp) && (!vEmp || v.loja === vEmp || (vEmp === "1" && ["1", "2", "6"].includes(v.loja))));
     const porCli = new Map(); for (const v of base) { const a = porCli.get(v.cliente) || []; a.push(v); porCli.set(v.cliente, a); }
     const soma = (L) => L.reduce((a, v) => a + +v.valor, 0), q = vBusca.trim().toLowerCase();
-    let L = [...porCli].map(([c, X]) => ({ c, X, v: soma(X), pz: prazo(c) }));
-    const totP = L.filter((x) => x.pz).reduce((a, x) => a + x.v, 0), totV = L.filter((x) => !x.pz).reduce((a, x) => a + x.v, 0);
-    if (vForma === "prazo") L = L.filter((x) => x.pz); else if (vForma === "vista") L = L.filter((x) => !x.pz);
+    let L = [...porCli].map(([c, X]) => ({ c, X, v: soma(X), ci: ciclo(c) }));
+    const CIC = [["", "Todos"], ["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"], ["vista", "À vista / outros"]];
+    const tot = (k) => { const Y = k ? L.filter((x) => x.ci === k) : L; return { n: Y.length, v: Y.reduce((a, x) => a + x.v, 0) }; };
+    if (vForma) L = L.filter((x) => x.ci === vForma);
     if (q) L = L.filter((x) => [x.c, nomeCli(x.c), C.get(x.c)?.cnpj].join(" ").toLowerCase().includes(q));
     L.sort((a, b) => b.v - a.v);
     const card = (t, v, s2 = "") => `<div class="card kpi"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s2}</div></div>`;
     $("rCorpo").innerHTML = `
-<div class="kpis" style="margin-bottom:16px">${card("Total em vouchers", brl(soma(base)), `${base.length} vouchers`)}${card("Clientes com voucher", porCli.size)}${card("Clientes a prazo", brl(totP), "boleto / limite")}${card("À vista / outros", brl(totV))}</div>
+<div class="kpis kpis5" style="margin-bottom:16px">${card("Total em vouchers", brl(soma(base)), `${base.length} vouchers · ${porCli.size} clientes`)}${CIC.slice(1).map(([k, n]) => { const t = tot(k); return card(`Ciclo ${n.toLowerCase()}`, brl(t.v), `${t.n} cliente${t.n === 1 ? "" : "s"}`); }).join("")}</div>
 <div class="card">
   <div class="bar" style="flex-wrap:wrap;gap:8px">
     <select id="vEmp" aria-label="Unidade"><option value="">Todas as unidades</option>${[["1", "Fortaleza"], ["7", "NextLab"], ["3", "Belém"], ["5", "Natal"]].map(([k, n]) => `<option value="${k}" ${vEmp === k ? "selected" : ""}>${n}</option>`).join("")}</select>
-    <select id="vForma" aria-label="Forma"><option value="">Todas as formas</option><option value="prazo" ${vForma === "prazo" ? "selected" : ""}>A prazo</option><option value="vista" ${vForma === "vista" ? "selected" : ""}>À vista / outros</option></select>
+    <div class="chips" style="margin:0">${CIC.map(([k, n]) => `<button type="button" data-vci="${k}" aria-pressed="${vForma === k}">${n}<span class="cnt">${tot(k).n}</span></button>`).join("")}</div>
     <input id="vBusca" placeholder="Buscar por código ou nome…" value="${esc(vBusca)}" style="flex:1;min-width:220px">
     ${podeExportar() ? '<button type="button" id="vExp" data-exp>Exportar planilha</button>' : ""}
   </div>
   <div class="mute" style="margin-top:6px;font-size:13px">Créditos lançados no Volpe (vouchers de devolução, dinheiro antecipado etc.) que ainda não foram usados. Clique no cliente para ver cada voucher.</div>
-  <div class="scroll" style="margin-top:10px"><table><thead><tr><th class="l">Unidade</th><th class="l">Código</th><th class="l">Cliente</th><th class="l">Forma de pagamento</th><th>Vouchers</th><th>Mais antigo</th><th>Em aberto (boletos)</th><th>Valor total</th></tr></thead><tbody>${
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th class="l">Unidade</th><th class="l">Código</th><th class="l">Cliente</th><th class="l">Ciclo</th><th class="l">Forma de pagamento</th><th>Vouchers</th><th>Mais antigo</th><th>Em aberto (boletos)</th><th>Valor total</th></tr></thead><tbody>${
       L.slice(0, 400).map(({ c, X, v }) => { const ab = T.filter((t) => t.cliente === c && !t.pagamento && t.doc === "BO").reduce((a, t) => a + +t.valor, 0); const ant = X.reduce((m, x) => (!m || (x.data && x.data < m) ? x.data : m), null);
-        return `<tr><td class="l">${[...new Set(X.map((x) => UNID[x.loja] || x.loja))].map((u) => `<span class="tag">${esc(u)}</span>`).join(" ")}</td><td class="l">${c}</td><td class="l"><button class="link" data-cli="${c}">${esc(nomeCli(c))}</button>${tagGrupo(c)}</td><td class="l">${esc(C.get(c)?.forma || "–")}</td><td>${X.length}</td><td>${dmy(ant)}</td><td class="${ab ? "neg" : ""}">${ab ? fmt(ab) : "–"}</td><td><b>${fmt(v)}</b></td></tr>`; }).join("") || '<tr><td colspan="8" class="mute">Nenhum voucher.</td></tr>'}</tbody>
-  ${L.length ? `<tfoot><tr><td colspan="7" class="l">${L.length} clientes</td><td>${fmt(L.reduce((a, x) => a + x.v, 0))}</td></tr></tfoot>` : ""}</table></div>
+        return `<tr><td class="l">${[...new Set(X.map((x) => UNID[x.loja] || x.loja))].map((u) => `<span class="tag">${esc(u)}</span>`).join(" ")}</td><td class="l">${c}</td><td class="l"><button class="link" data-cli="${c}">${esc(nomeCli(c))}</button>${tagGrupo(c)}</td><td class="l">${{ semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", vista: "À vista / outros" }[ciclo(c)]}</td><td class="l">${esc(C.get(c)?.forma || "–")}</td><td>${X.length}</td><td>${dmy(ant)}</td><td class="${ab ? "neg" : ""}">${ab ? fmt(ab) : "–"}</td><td><b>${fmt(v)}</b></td></tr>`; }).join("") || '<tr><td colspan="9" class="mute">Nenhum voucher.</td></tr>'}</tbody>
+  ${L.length ? `<tfoot><tr><td colspan="8" class="l">${L.length} clientes</td><td>${fmt(L.reduce((a, x) => a + x.v, 0))}</td></tr></tfoot>` : ""}</table></div>
 </div>`;
     $("vEmp").onchange = (e) => { vEmp = e.target.value; vouchersTela(); };
-    $("vForma").onchange = (e) => { vForma = e.target.value; vouchersTela(); };
+    for (const b of $("rCorpo").querySelectorAll("[data-vci]")) b.onclick = () => { vForma = b.dataset.vci; vouchersTela(); };
     $("vBusca").oninput = (e) => { vBusca = e.target.value; clearTimeout(main._tv); main._tv = setTimeout(() => { const p = e.target.selectionStart; vouchersTela(); const i = $("vBusca"); i.focus(); i.setSelectionRange(p, p); }, 250); };
     if ($("vExp")) $("vExp").onclick = () => {
       if (!window.XLSX) return alert("A planilha ainda está carregando. Tente de novo em alguns segundos.");
-      const lin = base.map((v) => ({ Unidade: UNID[v.loja] || v.loja, "Cód. cliente": v.cliente, Cliente: nomeCli(v.cliente), Forma: C.get(v.cliente)?.forma || "", Data: dmy(v.data), Pedido: v.pedido || "", Origem: v.obs || "", Valor: +v.valor }));
+      const lin = base.map((v) => ({ Unidade: UNID[v.loja] || v.loja, "Cód. cliente": v.cliente, Cliente: nomeCli(v.cliente), Ciclo: { semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", vista: "À vista / outros" }[ciclo(v.cliente)], Forma: C.get(v.cliente)?.forma || "", Data: dmy(v.data), Pedido: v.pedido || "", Origem: v.obs || "", Valor: +v.valor }));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lin.length ? lin : [{ Aviso: "Sem vouchers" }]), "Vouchers"); XLSX.writeFile(wb, `Vouchers clientes ${hoje}.xlsx`);
     };
   }
