@@ -1,34 +1,35 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261217152303";
-import { $, esc, ymd } from "./util.js?v=20261217152303";
-import { telaPagamentos } from "./pagamentos.js?v=20261217152303";
-import { telaAdmin } from "./admin.js?v=20261217152303";
-import { telaFluxo } from "./fluxo.js?v=20261217152303";
-import { telaContas } from "./contas.js?v=20261217152303";
-import { telaSugestoes } from "./sugestoes.js?v=20261217152303";
-import { telaEndiv } from "./endiv.js?v=20261217152303";
-import { telaFechamento } from "./fechamento.js?v=20261217152303";
-import { telaDre } from "./dre.js?v=20261217152303";
-import { telaAtendimento } from "./atendimento.js?v=20261217152303";
-import { telaCobranca } from "./cobranca.js?v=20261217152303";
-import { telaResumo } from "./resumo.js?v=20261217152303";
-import { avisarAprovacoes } from "./aprovacoes.js?v=20261217152303";
-import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261217152303";
-import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261217152303";
-import { abrirBusca } from "./busca.js?v=20261217152303";
-import { telaCaixa, veCaixa } from "./caixa.js?v=20261217152303";
-import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261217152303";
-import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261217152303";
-import { telaCredito, veCredito } from "./credito.js?v=20261217152303";
-import { telaManuais } from "./manuais.js?v=20261217152303";
-import { atualizarAlertas } from "./alertas.js?v=20261217152303";
-import { telaFiscal, veFiscal } from "./fiscal.js?v=20261217152303";
-import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261217152303";
-import { colocarBotao } from "./atualizar.js?v=20261217152303";
-import { telaReceber, veReceber } from "./receber.js?v=20261217152303";
-import { telaProjetos, veProjetos } from "./projetos.js?v=20261217152303";
-import { telaAtividades, veAtividades } from "./atividades.js?v=20261217152303";
-import { telaSegmentos, veSegmentos } from "./segmentos.js?v=20261217152303";
+import { SUPABASE_URL, SUPABASE_KEY, EMP, MODULOS } from "./config.js?v=20261217154217";
+import { $, esc, ymd } from "./util.js?v=20261217154217";
+import { telaPagamentos } from "./pagamentos.js?v=20261217154217";
+import { telaAdmin } from "./admin.js?v=20261217154217";
+import { telaFluxo } from "./fluxo.js?v=20261217154217";
+import { telaContas } from "./contas.js?v=20261217154217";
+import { telaSugestoes } from "./sugestoes.js?v=20261217154217";
+import { telaEndiv } from "./endiv.js?v=20261217154217";
+import { telaFechamento } from "./fechamento.js?v=20261217154217";
+import { telaDre } from "./dre.js?v=20261217154217";
+import { telaAtendimento } from "./atendimento.js?v=20261217154217";
+import { telaCobranca } from "./cobranca.js?v=20261217154217";
+import { telaResumo } from "./resumo.js?v=20261217154217";
+import { avisarAprovacoes } from "./aprovacoes.js?v=20261217154217";
+import { telaComentarios, carregarAbertos } from "./comentarios.js?v=20261217154217";
+import { iniciarNotificacoes, botaoNotif } from "./notificacoes.js?v=20261217154217";
+import { abrirBusca } from "./busca.js?v=20261217154217";
+import { telaCaixa, veCaixa } from "./caixa.js?v=20261217154217";
+import { telaPrestacao, vePrestacao } from "./prestacao.js?v=20261217154217";
+import { telaSolicitacoes, telaVouchers, veSolicitacoes, veVouchers } from "./os.js?v=20261217154217";
+import { telaCredito, veCredito } from "./credito.js?v=20261217154217";
+import { telaManuais } from "./manuais.js?v=20261217154217";
+import { atualizarAlertas } from "./alertas.js?v=20261217154217";
+import { telaFiscal, veFiscal } from "./fiscal.js?v=20261217154217";
+import { telaApuracao, veApuracao } from "./fiscal_apuracao.js?v=20261217154217";
+import { colocarBotao } from "./atualizar.js?v=20261217154217";
+import { telaReceber, veReceber } from "./receber.js?v=20261217154217";
+import { telaBoletosSol, veBoletosSol } from "./boletos_sol.js?v=20261217154217";
+import { telaProjetos, veProjetos } from "./projetos.js?v=20261217154217";
+import { telaAtividades, veAtividades } from "./atividades.js?v=20261217154217";
+import { telaSegmentos, veSegmentos } from "./segmentos.js?v=20261217154217";
 
 /* "Ver como": a administradora abre o sistema com as permissões de outra pessoa. O banco só aceita o cabeçalho
    x-ver-como de administradora (regra no SQL 17) e, nesse modo, nada é gravado — aqui também bloqueamos qualquer gravação. */
@@ -113,11 +114,13 @@ function trocarSenha(obrigatoria) {
 }
 
 /* Menu em grupos. Grupo sem nenhuma página liberada não aparece; se a pessoa só tem um grupo, o menu fica sem títulos.
-   Ordens de Serviço: quando as páginas existirem, basta pôr os códigos em "mods". */
+   "Solicitações" junta tudo o que se pede ao financeiro (compras/pagamentos, vouchers, análise de crédito, boletos).
+   Quem não é do financeiro vê os grupos sempre abertos; o financeiro (mais páginas) vê os grupos recolhíveis. */
 const GRUPOS = [
   { id: "fin", nome: "Financeiro", mods: ["pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre", "segmentos"] },
-  { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca", "credito"] },
-  { id: "os", nome: "Ordens de Serviço", mods: ["solicitacoes", "vouchers", "caixa", "prestacao"] },
+  { id: "sol", nome: "Solicitações", mods: ["solicitacoes", "vouchers", "credito", "boletos_sol"] },
+  { id: "atd", nome: "Atendimento", mods: ["atendimento", "cobranca"] },
+  { id: "os", nome: "Caixa e prestação de contas", mods: ["caixa", "prestacao"] },
   { id: "fis", nome: "Fiscal", mods: ["fiscal", "fiscal_apuracao"] },
   { id: "ges", nome: "Gestão", mods: ["projetos", "atividades"] },
 ];
@@ -126,7 +129,10 @@ function menu(links, atual, ico) {
   const grupos = GRUPOS.map((g) => ({ ...g, itens: links.filter(([k]) => g.mods.includes(k)) })).filter((g) => g.itens.length);
   const topo = links.filter(([k]) => k === "resumo"); // Resumo do dia fica no alto, fora dos grupos
   const soltos = links.filter(([k]) => k !== "resumo" && !GRUPOS.some((g) => g.mods.includes(k)));
-  if (grupos.length < 2) return [...topo, ...grupos.flatMap((g) => g.itens), ...soltos].map(a).join("");
+  const doFinanceiro = ctx.perfil.admin || ["pagamentos", "contas", "receber", "fluxo", "solicitacoes", "vouchers"].some((m) => podeVer(m));
+  if (grupos.length < 2 && (doFinanceiro || !grupos.some((g) => g.id === "sol"))) return [...topo, ...grupos.flatMap((g) => g.itens), ...soltos].map(a).join("");
+  if (!doFinanceiro) // quem só pede: grupos abertos, sem recolher (o de Solicitações mostra o título mesmo sozinho)
+    return topo.map(a).join("") + grupos.map((g) => `<div class="grupo fixo" data-g="${g.id}"><div class="gtit">${g.nome}<span class="navb" data-nbg="${g.id}" hidden></span></div>${g.itens.map(a).join("")}</div>`).join("") + (soltos.length ? `<div class="soltos">${soltos.map(a).join("")}</div>` : "");
   return topo.map(a).join("") + grupos.map((g) => {
     const aberto = g.itens.some(([k]) => k === atual); // só o grupo da página atual fica aberto
     return `<details class="grupo" data-g="${g.id}" ${aberto ? "open" : ""}><summary><span>${g.nome}<span class="navb" data-nbg="${g.id}" hidden></span></span></summary>${g.itens.map(a).join("")}</details>`;
@@ -146,10 +152,11 @@ function casca(atual) {
   if (veSegmentos()) links.push(["segmentos", "Segmentos", "M4 6h16M4 12h10M4 18h6M17 15l3 3-3 3"]);
   if (podeVer("atendimento")) links.push(["atendimento", "Atendimento (lab)", "M4 13a8 8 0 0 1 16 0M4 13v3a2 2 0 0 0 2 2h1v-6H6M20 13v3a2 2 0 0 1-2 2h-1v-6h1"]);
   if (podeVer("cobranca")) links.push(["cobranca", "Cobrança (lab)", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6"]);
-  if (veCredito()) links.push(["credito", "Análise de crédito", "M3 6h18v12H3zM3 10h18M7 15h4"]);
   if (ctx.perfil.admin || podeVer("comentarios")) links.push(["comentarios", 'Comentários <span class="navb" id="navCmt" style="display:none"></span>', "M4 5h16v11H8l-4 4z"]);
-  if (veSolicitacoes()) links.push(["solicitacoes", "Solicitações", "M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21h.01M18 21h.01"]);
+  if (veSolicitacoes()) links.push(["solicitacoes", "Compras e pagamentos", "M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21h.01M18 21h.01"]);
   if (veVouchers()) links.push(["vouchers", "Vouchers", "M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM13 7v12"]);
+  if (veCredito()) links.push(["credito", "Análise de crédito", "M3 6h18v12H3zM3 10h18M7 15h4"]);
+  if (veBoletosSol()) links.push(["boletos_sol", "Boletos para clientes", "M3 5h18v14H3zM6 9v6M9 9v6M11 9v6M14 9v6M16 9v6M18 9v6"]);
   if (veCaixa()) links.push(["caixa", "Caixa", "M5 3h14v18H5zM8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v4"]);
   if (vePrestacao()) links.push(["prestacao", "Prestação de Contas", "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h4"]);
   if (veFiscal()) links.push(["fiscal", "Emissão de NF e cupom", "M6 2h9l5 5v15H6zM14 2v6h6M9 12h6M9 16h6M9 20h3"]);
@@ -187,8 +194,8 @@ function rota() {
   if (!ctx.perfil) return;
   if (ctx.perfil.trocar_senha) { app.innerHTML = ""; trocarSenha(true); return; }
   let r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
-  const ok = { resumo: podeVer("resumo"), pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), fiscal: veFiscal(), fiscal_apuracao: veApuracao(), receber: veReceber(), credito: veCredito(), projetos: veProjetos(), atividades: veAtividades(), segmentos: veSegmentos(), manuais: true, admin: ctx.perfil.admin };
-  if (!ok[r]) r = ["resumo", "pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre", "segmentos", "credito", "atendimento", "cobranca", "comentarios", "solicitacoes", "vouchers", "caixa", "prestacao", "fiscal", "fiscal_apuracao", "projetos", "atividades", "sugestoes", "manuais", "admin"].find((k) => ok[k]) || "";
+  const ok = { resumo: podeVer("resumo"), pagamentos: podeVer("pagamentos"), contas: podeVer("contas"), fluxo: podeVer("fluxo"), endiv: podeVer("endiv"), fechamento: podeVer("fechamento"), dre: podeVer("dre"), atendimento: podeVer("atendimento"), cobranca: podeVer("cobranca"), comentarios: ctx.perfil.admin || podeVer("comentarios"), sugestoes: podeVer("sugestoes"), solicitacoes: veSolicitacoes(), vouchers: veVouchers(), caixa: veCaixa(), prestacao: vePrestacao(), fiscal: veFiscal(), fiscal_apuracao: veApuracao(), receber: veReceber(), credito: veCredito(), boletos_sol: veBoletosSol(), projetos: veProjetos(), atividades: veAtividades(), segmentos: veSegmentos(), manuais: true, admin: ctx.perfil.admin };
+  if (!ok[r]) r = ["resumo", "pagamentos", "contas", "receber", "fluxo", "endiv", "fechamento", "dre", "segmentos", "solicitacoes", "vouchers", "credito", "boletos_sol", "atendimento", "cobranca", "comentarios", "caixa", "prestacao", "fiscal", "fiscal_apuracao", "projetos", "atividades", "sugestoes", "manuais", "admin"].find((k) => ok[k]) || "";
   if (!r) { casca(""); $("main").innerHTML = `<div class="band"><div class="wrap card"><h2>Sem acesso liberado</h2><p class="mute">Seu login está ativo, mas ainda não tem nenhum módulo liberado. Peça à administradora para liberar.</p></div></div>`; return; }
   const main = casca(r);
   carregarAbertos().catch(() => {});
@@ -213,6 +220,7 @@ function rota() {
   else if (r === "fiscal") telaFiscal(main);
   else if (r === "fiscal_apuracao") telaApuracao(main);
   else if (r === "receber") telaReceber(main);
+  else if (r === "boletos_sol") telaBoletosSol(main);
   else if (r === "projetos") telaProjetos(main);
   else if (r === "atividades") telaAtividades(main);
   else if (r === "segmentos") telaSegmentos(main);

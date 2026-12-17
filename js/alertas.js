@@ -1,9 +1,9 @@
 // Bolinhas de pendência no menu: quantas coisas esperam pela pessoa em cada página (e a soma no título do grupo).
 // Cada contagem usa as mesmas regras da página e só o que a pessoa pode ver (as regras de leitura do banco).
 // Atualiza ao abrir o sistema, ao trocar de página e a cada minuto.
-import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261217152303";
-import { ymd } from "./util.js?v=20261217152303";
-import { minhaVez } from "./os.js?v=20261217152303";
+import { sb, ctx, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261217154217";
+import { ymd } from "./util.js?v=20261217154217";
+import { minhaVez } from "./os.js?v=20261217154217";
 
 const tem = (k) => !!document.querySelector(`[data-nb="${k}"]`);
 const papel = (p, local) => ctx.papeis.some((r) => r.papel === p && (!local || r.local === local));
@@ -22,6 +22,13 @@ const REGRAS = {
     const dir = ctx.perms.filter((p) => p.modulo === "projetos_aprovar").map((p) => p.empresa);
     const { data } = await sb.from("projetos").select("status,empresa,responsavel").in("status", ["em_analise", "ajustar"]);
     return (data || []).filter((p) => (p.status === "em_analise" && dir.includes(p.empresa)) || (p.status === "ajustar" && p.responsavel === ctx.user.id)).length;
+  }],
+  boletos_sol: ["pedidos de boleto esperando", async () => {
+    if (!(ctx.perfil.admin || ctx.perms.some((p) => p.modulo === "boletos_sol" && p.pode_editar))) { // quem pede: boletos gerados nos últimos 3 dias
+      const d = new Date(Date.now() - 3 * 864e5).toISOString();
+      return conta(sb.from("boleto_sol").select("id", { count: "exact", head: true }).eq("criado_por", ctx.user.id).eq("status", "gerado").gte("concluido_em", d));
+    }
+    return conta(sb.from("boleto_sol").select("id", { count: "exact", head: true }).eq("status", "aberta"));
   }],
   credito: ["solicitações de crédito em aberto", () => conta(sb.from("cred_solicitacoes").select("id", { count: "exact", head: true }).in("status", ["pendente", "andamento"]))],
   fiscal: ["pedidos para emitir NF ou cupom", () => {

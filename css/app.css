@@ -562,3 +562,11 @@ tr.subtot td{background:#f4f5fb}
 #cfLista td,#cfLista th{padding:6px 7px;font-size:13px}#cfLista td.wrapcell{min-width:140px;max-width:240px}
 #cfLista tr.cfAl td{background:#fffaf0}
 #cfAl button[disabled]{opacity:.45}
+/* menu: grupos sempre abertos (quem só faz solicitações) */
+.side nav .grupo.fixo{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.side nav .grupo.fixo .gtit{color:#8f93cf;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:10px 12px 4px}
+.side nav .grupo.fixo .gtit .navb{font-size:10px;letter-spacing:0;vertical-align:1px}
+.side nav .grupo.fixo a{padding-left:18px}
+/* solicitação de boletos */
+.nGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.nGrid input,.nGrid select,.nGrid textarea{width:100%;box-sizing:border-box;min-width:0}
