@@ -1,5 +1,6 @@
-import { sb, podeVer, VER_COMO, ctx } from "./app.js?v=20261217143712";
-import { $, esc, when } from "./util.js?v=20261217143712";
+import { sb, podeVer, VER_COMO, ctx } from "./app.js?v=20261217152303";
+import { criarConferencia } from "./segmentos_conf.js?v=20261217152303";
+import { $, esc, when } from "./util.js?v=20261217152303";
 
 /* Segmentos (SQL 52) — substitui a planilha "Segmentos - Contas a Pagar" do Drive:
    • Guia de lançamento: 1º, 2º e 3º segmento (descrição usada na referência do Volpe), código, CAF e detalhamento
@@ -16,21 +17,22 @@ const n2 = (v) => (v == null || v === "" ? "" : (+v).toLocaleString("pt-BR", { m
 
 export async function telaSegmentos(main) {
   const edita = !VER_COMO && (ctx.perfil.admin || ctx.perms.some((p) => p.modulo === "segmentos" && p.pode_editar));
-  let aba = "guia", busca = "", fGrupo = "", fTipo = "";
+  let aba = "conf", busca = "", fGrupo = "", fTipo = "";
   let SEG = [], GUIA = [], INS = [], RAT = [];
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
-  <div class="top"><div><h1>Segmentos</h1><div class="mute">Guia para lançar as despesas no Volpe e classificação fixa / variável de cada segmento</div></div></div>
+  <div class="top"><div><h1>Segmentos</h1><div class="mute">Conferência dos lançamentos por segmento, guia para lançar no Volpe e classificação fixa / variável</div></div></div>
 </div></header>
 <section class="band"><div class="wrap card">
   <div class="abas" role="tablist" id="sAbas">
-    <button role="tab" data-a="guia">Guia de lançamento</button><button role="tab" data-a="class">Fixas e variáveis</button>
+    <button role="tab" data-a="conf">Conferência dos lançamentos</button><button role="tab" data-a="guia">Guia de lançamento</button><button role="tab" data-a="class">Fixas e variáveis</button>
     <button role="tab" data-a="lab">Insumos do LAB</button><button role="tab" data-a="rat">Rateios entre unidades</button>
   </div>
-  <div class="ahead" id="sBarra"></div>
+  <div id="sConf"></div>
+  <div id="sCad"><div class="ahead" id="sBarra"></div>
   <div class="scroll" style="margin-top:10px"><table class="tit" id="sTab"></table></div>
-  <div class="mute" id="sInfo" style="margin-top:10px">Carregando…</div>
+  <div class="mute" id="sInfo" style="margin-top:10px">Carregando…</div></div>
 </div></section>`;
 
   async function carregar() {
@@ -96,8 +98,11 @@ export async function telaSegmentos(main) {
     $("sInfo").textContent = info;
   }
 
+  let conf = null;
   function render() {
     for (const b of $("sAbas").children) b.setAttribute("aria-selected", b.dataset.a === aba);
+    $("sConf").hidden = aba !== "conf"; $("sCad").hidden = aba === "conf";
+    if (aba === "conf") { if (!conf) conf = criarConferencia($("sConf"), () => ({ SEG, GUIA })); else conf.reclassificar(); conf.mostrar(); return; }
     barra(); tabela();
   }
 
@@ -164,7 +169,7 @@ export async function telaSegmentos(main) {
     };
   }
 
-  async function recarregar() { try { await carregar(); } catch (e) { $("sInfo").textContent = "Não foi possível carregar: " + (e.message || e); return; } if (main.isConnected) render(); }
+  async function recarregar() { try { await carregar(); } catch (e) { $("sCad").hidden = false; $("sInfo").textContent = "Não foi possível carregar: " + (e.message || e); return; } if (main.isConnected) render(); }
 
   $("sAbas").addEventListener("click", (e) => { const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; aba = a; busca = ""; fTipo = ""; render(); });
   $("sTab").addEventListener("click", async (e) => {

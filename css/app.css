@@ -557,3 +557,8 @@ tr.subtot td{background:#f4f5fb}
 .listbar #rBusca{flex:1 1 200px;max-width:380px}.listbar #rDoc{width:auto}.lbtn{padding-left:12px;padding-right:12px}
 .listbar{gap:8px}.listbar #rBusca{flex:1 1 170px}.listbar #rDoc{width:118px;flex:none}.lbtn{font-size:14px;padding:6px 10px;gap:6px}
 .listbar #rDoc{margin-right:auto}
+#cfPiv td,#cfPiv th{padding:6px 7px;font-size:13px}#cfPiv tr[data-sel]{cursor:pointer}#cfPiv td.clk:hover{background:#eceefa}
+#cfPiv tr.cfSel td{background:#fff4d6!important}
+#cfLista td,#cfLista th{padding:6px 7px;font-size:13px}#cfLista td.wrapcell{min-width:140px;max-width:240px}
+#cfLista tr.cfAl td{background:#fffaf0}
+#cfAl button[disabled]{opacity:.45}
