@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, VER_COMO } from "./app.js?v=20261217132244";
-import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261217132244";
+import { sb, ctx, podeVer, VER_COMO } from "./app.js?v=20261217133427";
+import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261217133427";
 
 /* Atividades do financeiro (SQL 50): quanto cada pessoa lança e baixa no Volpe, mês a mês, e o que faz aqui no sistema.
    Volpe: atividades_volpe (o servidor grava a cada 2 h). Sistema: atividades_sistema() (OS, cobranças, pedidos dos diretores).
@@ -7,7 +7,10 @@ import { $, esc, fmt, brl, ymd, dmy } from "./util.js?v=20261217132244";
 
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const nomeMes = (m) => `${MES[+m.slice(5, 7) - 1]}/${m.slice(2, 4)}`;
-const CORES = ["#1f2a6b", "#c2410c", "#0f766e", "#7c3aed", "#b91c1c", "#0369a1", "#a16207", "#4d7c0f"];
+// cores bem diferentes entre si; cada pessoa mantém a mesma cor ao trocar filtro/indicador
+const CORES = ["#1f2a6b", "#ea580c", "#0d9488", "#9333ea", "#ca8a04", "#db2777", "#0284c7", "#65a30d"];
+const COR_DE = new Map();
+const corDe = (k) => { if (!COR_DE.has(k)) COR_DE.set(k, CORES[COR_DE.size % CORES.length]); return COR_DE.get(k); };
 const EMPS = [["", "Todas"], ["FOR", "Fortaleza"], ["BEL", "Belém"], ["NAT", "Natal"], ["LAB", "NextLab"]];
 // colunas do painel (ordem da tabela): [chave, título, explicação]
 const IND = [
@@ -179,8 +182,9 @@ export async function telaAtividades(main) {
     // gráfico: uma linha por pessoa
     const val = (p, m) => (f.ind === "acoes" ? acoes(p.mes[m] || {}) : (p.mes[m] || {})[f.ind] || 0);
     const LG = L.filter((p) => M.some((m) => val(p, m) > 0)).slice(0, CORES.length);
-    $("aGraf").innerHTML = linhas(M, LG.map((p, i) => ({ nome: p.nome, cor: CORES[i], v: M.map((m) => val(p, m)) })));
-    $("aLeg").innerHTML = LG.map((p, i) => `<span><i style="background:${CORES[i]}"></i>${esc(p.nome)}</span>`).join("") || '<span class="mute">Sem movimento nesse indicador.</span>';
+    for (const p of L) corDe(p.chave); // ordem de quem mais faz: cor fixa por pessoa
+    $("aGraf").innerHTML = linhas(M, LG.map((p) => ({ nome: p.nome, cor: corDe(p.chave), v: M.map((m) => val(p, m)) })));
+    $("aLeg").innerHTML = LG.map((p) => `<span><i style="background:${corDe(p.chave)}"></i>${esc(p.nome)}</span>`).join("") || '<span class="mute">Sem movimento nesse indicador.</span>';
     // prazo das baixas por pessoa
     const LP = L.filter((p) => p.prazo.d0 + p.prazo.d1 + p.prazo.d3 + p.prazo.dx > 0);
     $("aPrazo").innerHTML = LP.map((p) => `<div style="display:grid;grid-template-columns:160px 1fr 70px;gap:10px;align-items:center;margin:6px 0"><span>${esc(p.nome)}</span>${barraPrazo(p.prazo)}<span class="mute" style="text-align:right">${n0(p.prazo.d0 + p.prazo.d1 + p.prazo.d3 + p.prazo.dx)}</span></div>`).join("") || '<p class="mute">Nenhuma baixa de pagamento no período.</p>';
