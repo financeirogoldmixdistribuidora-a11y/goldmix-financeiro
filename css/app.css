@@ -533,3 +533,9 @@ header.hero .fEmpC{margin:0}header.hero .fEmpC button{background:rgba(255,255,25
 #jItem input,#jItem select,#fP input,#fP select,#fP textarea{width:100%;box-sizing:border-box;min-width:0}
 .ativT{font-size:14px}.ativT th.grp{text-align:center;border-bottom:2px solid var(--navy);color:var(--navy);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .ativT th,.ativT td{padding-left:8px;padding-right:8px}
+.cotrow>td{background:var(--soft);padding:6px 12px 12px}
+.cotrow summary{cursor:pointer;font-size:14px;color:var(--navy);font-weight:600;padding:4px 0}
+.cot{font-size:14px;background:var(--card)}.cot tr.cotesc td{background:#eef8f1}
+.cotForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px;align-items:end}
+.cotForm input{width:100%;box-sizing:border-box;min-width:0}
+.cotrow td,.cotrow th{white-space:normal}.cotrow input{text-align:left}.cot td.wrapcell{min-width:110px}

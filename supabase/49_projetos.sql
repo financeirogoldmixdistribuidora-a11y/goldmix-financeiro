@@ -119,6 +119,7 @@ begin
   elsif p_acao = 'enviar' then
     if not dono or j.status not in ('rascunho','ajustar') then raise exception 'Só o responsável envia, e só em rascunho ou ajuste.'; end if;
     if not exists(select 1 from projeto_itens where projeto_id = p_id) then raise exception 'Cadastre pelo menos um item de custo.'; end if;
+    if exists(select 1 from projeto_itens where projeto_id = p_id and valor <= 0) then raise exception 'Há item sem valor: escolha a cotação ou informe o valor.'; end if;
     novo := 'em_analise';
   elsif p_acao in ('aprovar','reprovar','ajustar') then
     if not dir then raise exception 'Só os diretores aprovam projetos.'; end if;
