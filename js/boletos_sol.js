@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261217161655";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261217161655";
+import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261217162249";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261217162249";
 
 /* Solicitação de boletos (SQL 54): cliente que compra no atacado e pede boleto.
    Quem vende pede (cliente, pedido, valor, parcelas, para onde enviar) → o financeiro assume, gera no Volpe,
