@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218133125";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218133125";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218133125";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218143224";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218143224";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218143224";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -282,8 +282,7 @@ export async function telaConciliacao(main) {
 <div class="card">
   <div class="bar" style="margin-top:0">
     ${ED ? '<button type="button" class="pri" id="cImp">Importar Pix do Itaú (Excel)</button><button type="button" id="cCola">Colar Pix</button>' : ""}
-    ${ED ? `<button type="button" id="cConc" ${nSug || nVal ? "" : "disabled"}>Conciliar sugeridos (${nSug})</button>` : ""}
-    ${ED && nVal ? `<label class="mute" title="Mesmo valor dos dois lados, mas o pagador não está mapeado"><input type="checkbox" id="cIncVal"> incluir ${nVal} "Confira"</label>` : ""}
+    ${ED ? `<button type="button" class="pri" id="cConc" ${nSug || nVal ? "" : "disabled"} title="${nSug} pelo pagador mapeado + ${nVal} pelo mesmo valor. Depois sobram só os que não bateram.">Conciliar tudo que bate (${nSug + nVal})</button><button type="button" id="cConcMes" title="Faz o mesmo em todos os dias do mês com Pix importado nesta conta">Conciliar o mês (${MESES[+dia.slice(5, 7) - 1]})</button>` : ""}
     ${podeExportar() ? '<button type="button" id="cExp" data-exp>Exportar</button>' : ""}
   </div>
   <div class="bar">
@@ -335,10 +334,27 @@ export async function telaConciliacao(main) {
       };
     }
     somaSel();
+    const grupos = (E2) => E2.sug.map((s) => ({ b: s.b, v: s.v, tipo: "auto", obs: s.motivo, aprende: s.forca === "mapa" }));
     if ($("cConc")) $("cConc").onclick = async () => {
-      const inc = $("cIncVal")?.checked, gs = E.sug.filter((s) => s.forca === "mapa" || inc);
-      if (!gs.length) return msgDia('Só há sugestões "Confira" (mesmo valor, pagador sem mapeamento). Confira e marque "incluir" para salvá-las.', true);
-      await salvarLigacoes(gs.map((s) => ({ b: s.b, v: s.v, tipo: "auto", obs: s.motivo })));
+      if (!E.sug.length) return msgDia("Nada a conciliar automaticamente neste dia.", true);
+      fSit = "falta"; await salvarLigacoes(grupos(E));
+    };
+    if ($("cConcMes")) $("cConcMes").onclick = async () => {
+      const m = dia.slice(0, 7), fimM = ymd(new Date(+m.slice(0, 4), +m.slice(5, 7), 0)), ate = fimM < hoje ? fimM : hoje;
+      const ds = [...new Set((await pagina("conc_banco", "data", "data", (q) => q.eq("conta", conta).gte("data", m + "-01").lte("data", ate))).map((x) => x.data))].sort();
+      if (!ds.length) return msgDia("Não há Pix importado neste mês para esta conta.", true);
+      if (!confirm(`Conciliar tudo que bate em ${ds.length} dia(s) de ${MESES[+m.slice(5, 7) - 1]} na ${nomeConta(conta)}? Depois sobram só os que não bateram, para conferir.`)) return;
+      const volta = dia; let tot = 0, dias = 0;
+      try {
+        for (const d of ds) {
+          dia = d; msgDia(`Conciliando ${dmy(d)}… (${dias + 1} de ${ds.length})`);
+          await carregarDia(); const g = grupos(estado());
+          if (g.length) { const n = await salvarLigacoes(g, true); if (n == null) break; tot += n; }
+          dias++;
+        }
+      } finally { dia = volta; }
+      fSit = "falta"; await carregarDia(); telaDia();
+      msgDia(`${tot} ligação(ões) salva(s) em ${dias} dia(s). Agora a lista mostra só o que não bateu (Situação: Faltam conciliar).`);
     };
     if ($("cExp")) $("cExp").onclick = () => {
       const E2 = estado(), st = (l, s) => (l ? "OK" : s ? (s.forca === "mapa" ? "Sugerido" : "Confira") : "Falta");
@@ -349,13 +365,13 @@ export async function telaConciliacao(main) {
     };
   }
   // salva as ligações; quando 1 Pix fica ligado a lançamentos de um só cliente, aprende o pagador (se ainda não estiver mapeado)
-  async function salvarLigacoes(grupos) {
-    if (!grupos.length) return;
-    const { data, error } = await sb.rpc("conc_vincular", { p_conta: conta, p_data: dia, p_grupos: grupos });
-    if (error) return msgDia(error.message, true);
+  async function salvarLigacoes(grupos, silencioso = false) {
+    if (!grupos.length) return 0;
+    const { data, error } = await sb.rpc("conc_vincular", { p_conta: conta, p_data: dia, p_grupos: grupos.map(({ aprende, ...g }) => g) });
+    if (error) { msgDia(error.message, true); return null; }
     const novos = [];
     for (const g of grupos) {
-      if (g.b.length !== 1) continue;
+      if (g.b.length !== 1 || g.aprende === false) continue;   // ligação só pelo valor não ensina pagador
       const b = B.find((x) => x.id === g.b[0]), vs = V.filter((v) => g.v.includes(v.id)), cli = [...new Set(vs.map((v) => v.cliente))];
       if (!b || cli.length !== 1 || cli[0] == null) continue;
       const nn = norm(b.nome);
@@ -365,8 +381,10 @@ export async function telaConciliacao(main) {
     }
     let aprendeu = 0;
     if (novos.length) { const r = await sb.from("conc_pagadores").insert(novos); if (!r.error) { aprendeu = novos.length; await carregarPagadores(); } }
+    if (silencioso) return data;
     selB.clear(); selV.clear(); await carregarDia(); telaDia();
-    msgDia(`${data} ligação(ões) salva(s).${aprendeu ? ` ${aprendeu} pagador(es) novo(s) no mapeamento.` : ""}`);
+    msgDia(`${data} ligação(ões) salva(s).${aprendeu ? ` ${aprendeu} pagador(es) novo(s) no mapeamento.` : ""} A lista mostra agora só o que não bateu.`);
+    return data;
   }
   // Pix colado à mão (Nome [TAB] Valor), para bancos sem o arquivo detalhado
   function colarPix() {

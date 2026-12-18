@@ -121,6 +121,19 @@ export function casar({ banco, volpe, idx, volpeOutros = [], contaNome = (c) => 
     const vs = mv.get(k);
     if (bs.length === 1 && vs?.length === 1) { sug.push({ b: [bs[0].id], v: [vs[0].id], forca: "valor", motivo: "mesmo valor (pagador sem mapeamento)" }); usadoB.add(bs[0].id); usadoV.add(vs[0].id); }
   }
+  // 5. valor repetido no dia (ex.: três Pix de 20,00 e três lançamentos de 20,00): forma pares pelo valor, primeiro onde o pagador
+  //    pode ser o cliente. Para o saldo do dia o par exato não muda nada; o que sobrar de um lado é o que precisa de atenção.
+  const mb2 = porValor(banco, usadoB), mv2 = porValor(volpe, usadoV);
+  for (const [k, bs] of mb2) {
+    const vs = [...(mv2.get(k) || [])]; if (!vs.length) continue;
+    const ord = [...bs].sort((a, b) => (cand.get(b.id).size ? 1 : 0) - (cand.get(a.id).size ? 1 : 0));
+    for (const b of ord) {
+      if (!vs.length) break;
+      const cs = cand.get(b.id), i = Math.max(0, vs.findIndex((v) => cs.has(v.cliente)));
+      const v = vs.splice(i, 1)[0];
+      sug.push({ b: [b.id], v: [v.id], forca: "valor", motivo: "mesmo valor (repetido no dia)" }); usadoB.add(b.id); usadoV.add(v.id);
+    }
+  }
   // avisos para o que sobrou no banco
   for (const b of banco) {
     if (usadoB.has(b.id)) continue; const cs = cand.get(b.id);
