@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218163135";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218163135";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218163135";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218164655";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218164655";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218164655";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -16,7 +16,7 @@ const MOTIVOS = ["PIX faltando", "Baixa em outro dia", "Lançamento a menor/maio
 const FORA_PIX = ["BO", "CC", "CD"];   // boletos e cartões: conciliação à parte, não entram nos recebimentos por Pix
 // cartão = documento CC/CD/C2…C12 ou lançamento com autorização da maquininha (PDV); boleto = BO
 const PIX_AJUSTE = /PIX ANTECIPADO|PIX A MAIS|PIX A MAIOR/;   // lançamentos que a Letícia cria depois para um Pix que sobrou
-const foraPix = (x) => FORA_PIX.includes(x.documento) || /^C\d{1,2}$/.test(x.documento || "") || !!x.autorizacao;
+const foraPix = (x) => FORA_PIX.includes(x.documento) || /^C\d{1,2}$/.test(x.documento || "");   // pelo tipo de documento (o Pix do PDV também tem "autorização")
 const addDia = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return ymd(x); };
 const cent = (v) => Math.round((+v || 0) * 100);
 const fimDeSemana = (d) => [0, 6].includes(new Date(d + "T12:00:00").getDay());
@@ -260,7 +260,9 @@ export async function telaConciliacao(main) {
     ]);
     const ligOutroDia = new Set(l.filter((x) => !(x.data === dia && x.conta === conta)).flatMap((x) => x.volpe_ids));
     const extras = ant.filter((x) => PIX_AJUSTE.test(norm(x.referencia)) && !ligOutroDia.has(x.id)).map((x) => ({ ...x, outroDia: true }));
-    B = b; V = v.filter((x) => !foraPix(x) && !ligOutroDia.has(x.id)).concat(extras); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
+    B = b; V = v.filter((x) => !foraPix(x) && !ligOutroDia.has(x.id)).concat(extras); CONF = f.data; SALDO = s.data;
+    const bIds = new Set(B.map((x) => x.id));
+    LIG = l.filter((x) => x.conta === conta && (x.data === dia || x.banco_ids.some((i) => bIds.has(i))));
     const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
     VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !foraPix(x));
   }
