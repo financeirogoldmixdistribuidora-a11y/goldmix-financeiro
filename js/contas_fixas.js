@@ -1,5 +1,5 @@
-import { sb } from "./app.js?v=20261218143224";
-import { $, esc, fmt, mil, ymd, short, ehIntercompany } from "./util.js?v=20261218143224";
+import { sb } from "./app.js?v=20261218145638";
+import { $, esc, fmt, mil, ymd, short, ehIntercompany } from "./util.js?v=20261218145638";
 
 /* Contas a pagar · Despesas fixas por segmento (SQL 52).
    A classificação Fixa / Variável vem da tabela "segmentos" (página Segmentos, aba "Fixas e variáveis" = aba SEGM PAI

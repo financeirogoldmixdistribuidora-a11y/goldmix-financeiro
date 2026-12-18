@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218143224";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218143224";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218143224";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218145638";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218145638";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218145638";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -256,13 +256,13 @@ export async function telaConciliacao(main) {
       + k("Não contém banco", brl(ncB), `${soloV.length} entrada(s) do Volpe sem Pix ligado`, "knb") + k("Não contém sistema", brl(ncS), `${soloB.length} Pix sem lançamento ligado`, "kns");
     const nSug = E.sug.filter((s) => s.forca === "mapa").length, nVal = E.sug.filter((s) => s.forca === "valor").length;
     const q = norm(busca);
-    const okSit = (lig, sug) => !fSit || (fSit === "falta" ? !lig : fSit === "sug" ? !lig && sug : lig);
+    const okSit = (lig, sug) => !fSit || (fSit === "falta" ? !lig : fSit === "nb" ? !lig && !sug : fSit === "sug" ? !lig && sug : lig);
     const okB = (b) => !q || norm(b.nome).includes(q) || (dig(q) && dig(b.doc).includes(dig(q))) || fmt(b.valor).includes(busca.trim()) || norm(otDe(b)).includes(q)
       || (E.ligB.get(b.id)?.volpe_ids || []).some((i) => norm(V.find((v) => v.id === i)?.cliente_nome).includes(q));
     const okV = (v) => !q || norm(v.cliente_nome).includes(q) || norm(v.razao).includes(q) || String(v.cliente) === busca.trim() || norm(v.referencia).includes(q) || fmt(v.valor).includes(busca.trim())
       || (pagDe.get(v.cliente) || "").includes(q) || (E.ligV.get(v.id)?.banco_ids || []).some((i) => norm(B.find((b) => b.id === i)?.nome).includes(q));
-    const situ = (lig, sug) => lig ? `<button type="button" class="tag ok" data-desf="${lig.id}" title="${lig.tipo === "auto" ? "Ligado pela sugestão" : "Ligado à mão"}${lig.obs ? " · " + esc(lig.obs) : ""}${ED ? " · clique para desfazer" : ""}" ${ED ? "" : "disabled"}>OK</button>`
-      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${sug.forca === "mapa" ? "Sugerido" : "Confira"}</span>` : '<span class="tag hot">Falta</span>';
+    const situ = (lig, sug) => lig ? `<button type="button" class="tag ok" data-desf="${lig.id}" title="Conciliado: ${lig.tipo === "auto" ? "ligado automaticamente" : "ligado à mão"}${lig.obs ? " · " + esc(lig.obs) : ""}${ED ? " · clique para desfazer" : ""}" ${ED ? "" : "disabled"}>OK</button>`
+      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${sug.forca === "mapa" ? "Bate · pagador" : "Bate · valor"}</span>` : '<span class="tag hot">Não bateu</span>';
     const grupo = (lig, sug) => (lig ? "l" + lig.id : sug ? "s" + sug.i : "");
     const ordem = (lig, sug) => (lig ? 2 : sug ? 1 : 0); // pendentes no alto
     const linB = B.filter((b) => okB(b) && okSit(E.ligB.get(b.id), E.sugB.get(b.id))).sort((a, b) => ordem(E.ligB.get(a.id), E.sugB.get(a.id)) - ordem(E.ligB.get(b.id), E.sugB.get(b.id)) || (a.hora || "").localeCompare(b.hora || "")).map((b) => {
@@ -277,7 +277,7 @@ export async function telaConciliacao(main) {
         <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div></td>
         <td>${fmt(v.valor)}</td><td>${situ(lig, sug)}</td></tr>`;
     }).join("");
-    const cntSit = (f) => B.filter((b) => (f === "falta" ? !E.ligB.has(b.id) : f === "sug" ? !E.ligB.has(b.id) && E.sugB.has(b.id) : E.ligB.has(b.id))).length;
+    const cntSit = (f) => B.filter((b) => (f === "falta" ? !E.ligB.has(b.id) : f === "nb" ? !E.ligB.has(b.id) && !E.sugB.has(b.id) : f === "sug" ? !E.ligB.has(b.id) && E.sugB.has(b.id) : E.ligB.has(b.id))).length;
     $("cCorpo").innerHTML = `${linhaConf()}
 <div class="card">
   <div class="bar" style="margin-top:0">
@@ -287,11 +287,18 @@ export async function telaConciliacao(main) {
   </div>
   <div class="bar">
     <input type="search" id="cBusca" placeholder="Buscar cliente, ótica, pagador, CPF/CNPJ ou valor" value="${esc(busca)}" style="flex:1;min-width:240px">
-    <label class="mute">Situação <select id="cSit"><option value="">Todas</option><option value="falta" ${fSit === "falta" ? "selected" : ""}>Faltam conciliar (${cntSit("falta")})</option><option value="sug" ${fSit === "sug" ? "selected" : ""}>Sugeridos (${cntSit("sug")})</option><option value="ok" ${fSit === "ok" ? "selected" : ""}>Conciliados (${cntSit("ok")})</option></select></label>
+    <label class="mute">Situação <select id="cSit"><option value="">Todas</option><option value="falta" ${fSit === "falta" ? "selected" : ""}>Não conciliados (${cntSit("falta")})</option><option value="sug" ${fSit === "sug" ? "selected" : ""}>Batem, a conciliar (${cntSit("sug")})</option><option value="nb" ${fSit === "nb" ? "selected" : ""}>Não bateram (${cntSit("nb")})</option><option value="ok" ${fSit === "ok" ? "selected" : ""}>Conciliados (${cntSit("ok")})</option></select></label>
   </div>
   ${docs.length > 1 ? `<div class="chips" id="cDocs" title="Tipos de documento do Volpe no lado Sistema (cartões e boletos ficam fora)">${docs.map((d) => `<button type="button" data-doc="${esc(d)}" aria-pressed="${!docSel.has(d)}">${esc(d)} <span class="cnt">${V.filter((v) => (v.documento || "–") === d).length}</span></button>`).join("")}</div>` : ""}
   <div class="msg" id="cMsg">${!B.length ? "Nenhum Pix do banco para este dia. Baixe no Itaú o Excel do “extrato a receber” e clique em Importar (ou cole)." : ""}${!V.length ? " Nenhuma entrada no Volpe nesta conta e dia (ou a sincronização ainda não trouxe — use ↻ Atualizar agora)." : ""}</div>
   <div class="csel" id="cSel" hidden></div>
+  ${(() => {   // totais por situação, de cada lado
+    const sB = (f) => B.filter(f), sV = (f) => Vf.filter(f), tot = (xs) => brl(xs.reduce((a, x) => a + +x.valor, 0));
+    const lin = (t, bs, vs, cls) => `<tr class="${cls}"><td>${t}</td><td>${bs.length}</td><td>${tot(bs)}</td><td>${vs.length}</td><td>${tot(vs)}</td><td>${brl(bs.reduce((a, x) => a + +x.valor, 0) - vs.reduce((a, x) => a + +x.valor, 0))}</td></tr>`;
+    const lb = (b) => E.ligB.has(b.id), lv = (v) => E.ligV.has(v.id), gb = (b) => !lb(b) && E.sugB.has(b.id), gv = (v) => !lv(v) && E.sugV.has(v.id);
+    return `<table class="ctot"><thead><tr><th>Situação</th><th>Banco</th><th>Valor banco</th><th>Sistema</th><th>Valor sistema</th><th>Banco − sistema</th></tr></thead><tbody>
+      ${lin("Conciliados", sB(lb), sV(lv), "ctok")}${lin("Batem, a conciliar", sB(gb), sV(gv), "ctsug")}${lin("Não bateram", sB((b) => !lb(b) && !gb(b)), sV((v) => !lv(v) && !gv(v)), "cthot")}${lin("Total do dia", B, Vf, "cttot")}</tbody></table>`;
+  })()}
   <div class="csplit">
     <div><h3 class="cbco">BANCO · ${B.length}</h3><div class="scroll"><table id="cTabB"><thead><tr><th></th><th>Pagador</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${linB || '<tr><td colspan="4" class="mute">—</td></tr>'}</tbody></table></div></div>
     <div><h3 class="csis">SISTEMA · ${Vf.length}</h3><div class="scroll"><table id="cTabV"><thead><tr><th></th><th>Cliente (Volpe)</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${linV || '<tr><td colspan="4" class="mute">—</td></tr>'}</tbody></table></div></div>
@@ -337,7 +344,7 @@ export async function telaConciliacao(main) {
     const grupos = (E2) => E2.sug.map((s) => ({ b: s.b, v: s.v, tipo: "auto", obs: s.motivo, aprende: s.forca === "mapa" }));
     if ($("cConc")) $("cConc").onclick = async () => {
       if (!E.sug.length) return msgDia("Nada a conciliar automaticamente neste dia.", true);
-      fSit = "falta"; await salvarLigacoes(grupos(E));
+      fSit = "nb"; await salvarLigacoes(grupos(E));
     };
     if ($("cConcMes")) $("cConcMes").onclick = async () => {
       const m = dia.slice(0, 7), fimM = ymd(new Date(+m.slice(0, 4), +m.slice(5, 7), 0)), ate = fimM < hoje ? fimM : hoje;
@@ -353,11 +360,11 @@ export async function telaConciliacao(main) {
           dias++;
         }
       } finally { dia = volta; }
-      fSit = "falta"; await carregarDia(); telaDia();
-      msgDia(`${tot} ligação(ões) salva(s) em ${dias} dia(s). Agora a lista mostra só o que não bateu (Situação: Faltam conciliar).`);
+      fSit = "nb"; await carregarDia(); telaDia();
+      msgDia(`${tot} ligação(ões) salva(s) em ${dias} dia(s), até ${dmy(ds[ds.length - 1])}. Agora a lista mostra só o que não bateu (Situação: Não bateram). Nos próximos dias, importe e clique de novo: o que já foi conciliado fica como está.`);
     };
     if ($("cExp")) $("cExp").onclick = () => {
-      const E2 = estado(), st = (l, s) => (l ? "OK" : s ? (s.forca === "mapa" ? "Sugerido" : "Confira") : "Falta");
+      const E2 = estado(), st = (l, s) => (l ? "Conciliado" : s ? (s.forca === "mapa" ? "Bate pelo pagador" : "Bate pelo valor") : "Não bateu");
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(B.map((b) => ({ Data: dmy(b.data), Hora: b.hora, Tipo: b.tipo, Pagador: b.nome, "CPF/CNPJ": b.doc, Valor: +b.valor, Situação: st(E2.ligB.get(b.id), E2.sugB.get(b.id)), Aviso: E2.avisos.get(b.id) || "", Identificador: b.e2e }))), "Banco");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(V.map((v) => ({ Data: dmy(v.data), Cliente: v.cliente, Ótica: v.cliente_nome, Razão: v.razao, Documento: v.documento, Nº: v.nrodoc, Referência: v.referencia, Valor: +v.valor, Situação: st(E2.ligV.get(v.id), E2.sugV.get(v.id)) }))), "Sistema");

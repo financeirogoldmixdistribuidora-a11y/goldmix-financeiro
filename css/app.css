@@ -614,3 +614,5 @@ table.ccal .chj{background:#eceefa}
 .ccred{color:#1d4ed8}.cdeb{color:#b91c1c}
 .cvres{margin-top:8px;width:auto;font-size:.92em}.cvres td{padding:2px 10px;text-align:right}.cvres td:first-child{text-align:left}
 .csplit table{font-size:.88em}.csplit td{padding:6px 8px}
+.ctot{width:auto;margin:6px 0 12px;font-size:.92em}.ctot td,.ctot th{padding:4px 12px;text-align:right}.ctot td:first-child,.ctot th:first-child{text-align:left}
+.ctot .ctok td:first-child{color:var(--ok)}.ctot .ctsug td:first-child{color:var(--warn)}.ctot .cthot td:first-child{color:var(--hot)}.ctot .cttot td{font-weight:600;border-top:2px solid var(--line,#ddd)}
