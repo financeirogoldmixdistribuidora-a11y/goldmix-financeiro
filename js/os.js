@@ -1,7 +1,7 @@
 // Ordens de Serviço (substitui o Goldflow): Solicitações (compra, pagamento, cartão) e Vouchers.
 // Regras de quem vê e quem faz cada etapa ficam no banco (SQL 18/19); aqui só mostramos os botões que fazem sentido.
-import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261218094050";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261218094050";
+import { sb, ctx, VER_COMO, podeVer, podeEditar } from "./app.js?v=20261218104428";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261218104428";
 
 const ST = { pendente: "Aguardando aprovação", devolvida: "Devolvida para correção", em_processamento: "Em processamento", finalizada: "Finalizada", cancelada: "Cancelada" };
 const STC = { pendente: "warn", devolvida: "hot", em_processamento: "", finalizada: "ok", cancelada: "" };
@@ -238,13 +238,15 @@ async function telaOS(main, modo) {
   async function abrir(id) {
     const o = L.find((x) => x.id === id); if (!o) return;
     $("oOv").classList.add("on"); $("oPane").innerHTML = `<p class="mute">Carregando #${id}…</p>`;
-    const [ev, an] = await Promise.all([sb.from("os_eventos").select("*").eq("os_id", id).order("id"), sb.from("os_anexos").select("*").eq("os_id", id).order("id")]);
+    const [ev, an, ov] = await Promise.all([sb.from("os_eventos").select("*").eq("os_id", id).order("id"), sb.from("os_anexos").select("*").eq("os_id", id).order("id"),
+      o.tipo === "cartao" && o.volpe_id ? sb.from("os_volpe").select("volpe_id").eq("os_id", id).order("volpe_id") : Promise.resolve({ data: [] })]);
+    const nrsVolpe = [...new Set([...(ov.error ? [] : ov.data || []).map((x) => x.volpe_id), ...(o.volpe_id ? [o.volpe_id] : [])])].sort((a, b) => a - b);
     const d = o.dados || {}, vez = minhaVez(o), fin = souFin(o), dono = souDono(o), aprov = souAprov(o), aberta = ["pendente", "devolvida", "em_processamento"].includes(o.status);
     const campo = (t, v) => (v === undefined || v === null || v === "" ? "" : `<div><div class="mute">${t}</div><div>${v}</div></div>`);
     const campos = o.tipo === "voucher"
       ? [campo("Nº pedido Volpe", esc(d.pedido)), campo("Cód. cliente", esc(d.cliente)), campo("Motivo", esc(d.motivo)), campo("Titular", esc(d.titular)), campo("Banco", esc(d.banco)), campo("Valor no banco", d.valor_banco != null ? brl(+d.valor_banco) : ""), campo("Valor do voucher", brl(o.valor || 0)), campo("Recebido no banco em", d.data_banco ? dmy(d.data_banco) : "")]
       : o.tipo === "cartao"
-        ? [campo("Valor estimado", brl(o.valor || 0)), campo("Valor real", o.valor_real != null ? `<b>${brl(o.valor_real)}</b>` : ""), campo("Para quando", d.para_quando ? dmy(d.para_quando) : ""), campo("Cartão", o.cartao ? esc((CART.find((c) => c.codigo === o.cartao) || { nome: o.cartao }).nome) : ""), campo("Lançamento Volpe", o.volpe_id ? "nº " + o.volpe_id : "")]
+        ? [campo("Valor estimado", brl(o.valor || 0)), campo("Valor real", o.valor_real != null ? `<b>${brl(o.valor_real)}</b>` : ""), campo("Para quando", d.para_quando ? dmy(d.para_quando) : ""), campo("Cartão", o.cartao ? esc((CART.find((c) => c.codigo === o.cartao) || { nome: o.cartao }).nome) : ""), campo(nrsVolpe.length > 1 ? `Lançamentos Volpe (${nrsVolpe.length})` : "Lançamento Volpe", nrsVolpe.length ? "nº " + nrsVolpe.join(", ") : "")]
         : [campo("Valor", brl(o.valor || 0)), campo("Link", d.link ? `<a href="${esc(/^https?:\/\//i.test(d.link) ? d.link : "https://" + d.link)}" target="_blank" rel="noopener noreferrer">abrir link ↗</a>` : ""), campo("Favorecido", esc(d.favorecido)), campo("Forma", esc(d.forma)), campo("PIX / boleto / conta", d.chave ? `<span class="sel">${esc(d.chave)}</span>` : ""), campo("Vencimento", d.vencimento ? dmy(d.vencimento) : ""), campo("Comprovante do pagamento", o.quer_comprovante ? "pedido pelo solicitante" : "")];
 
     // botões conforme a vez de cada um
@@ -323,14 +325,52 @@ async function telaOS(main, modo) {
         $("oFx").onsubmit = async (ev2) => { ev2.preventDefault(); msg("Enviando…"); try { await enviar(id, [...$("oFb").files], "comprovante_banco"); await carregar(); abrir(id); } catch (err) { msg(err.message, true); } }; return;
       }
       if (a === "conciliar") {
+        // a OS pode ser a soma de vários comprovantes do cartão (o Lucas lança cada um separado no Volpe) — SQL 57
         $("oExtra").innerHTML = `<p class="mute">Procurando no Volpe…</p>`;
         const { data, error } = await sb.rpc("os_sugerir_conciliacao", { p_id: id });
         if (error) { $("oExtra").innerHTML = ""; return msg(limpaErro(error), true); }
-        $("oExtra").innerHTML = `<h3 style="margin-top:14px">Lançamentos parecidos no Volpe</h3><p class="mute">Mesmo cartão (${esc(o.cartao)}), valor até 2% (ou R$ 1) de diferença de ${brl(o.valor_real ?? o.valor)}, emissão até 7 dias do uso. Confira e escolha.</p>
-          ${(data || []).length ? `<div class="scroll"><table class="nosort"><thead><tr><th class="l">Nº Volpe</th><th class="l">Fornecedor / referência</th><th>Emissão</th><th>Valor</th><th>Dif.</th><th></th></tr></thead><tbody>${data.map((t) => `<tr><td class="l">${t.volpe_id} <span class="mute">${short(t.empresa)}</span></td><td class="l wrapcell">${esc(t.fornecedor || "")}<div class="mute">${esc(t.referencia || "")}</div></td><td>${t.emissao ? dmy(t.emissao) : "–"}</td><td>${brl(+t.valor)}</td><td class="${+t.diferenca ? "neg" : ""}">${fmt(+t.diferenca)}</td><td>${t.ja_usado ? '<span class="mute">já conciliado</span>' : `<button data-vid="${t.volpe_id}" class="pri">Conciliar</button>`}</td></tr>`).join("")}</tbody></table></div>` : '<p class="mute">Nenhum lançamento parecido encontrado ainda. Se o Lucas já lançou, confira o valor; a sincronização do Volpe leva até 30 minutos.</p>'}
-          <form class="bar" id="oFx"><input id="oVid" inputmode="numeric" placeholder="Nº do lançamento no Volpe" style="width:220px"><button>Conciliar com este nº</button></form>`;
-        $("oExtra").onclick = (ev2) => { const v = ev2.target.closest("[data-vid]"); if (v) acao("conciliar", v.dataset.vid); };
-        $("oFx").onsubmit = (ev2) => { ev2.preventDefault(); acao("conciliar", $("oVid").value.trim()); }; return;
+        const base = +(o.valor_real ?? o.valor ?? 0), tol = Math.max(1, base * 0.02);
+        const cand = new Map((data || []).map((t) => [String(t.volpe_id), { ...t, valor: +t.valor }]));
+        const marc = new Set();
+        const linha = (t) => `<tr><td>${t.ja_usado ? "" : `<input type="checkbox" data-ck="${t.volpe_id}" ${marc.has(String(t.volpe_id)) ? "checked" : ""} aria-label="Lançamento ${t.volpe_id}" style="width:18px;height:18px;min-height:0">`}</td><td class="l">${t.volpe_id} <span class="mute">${short(t.empresa || "")}</span></td><td class="l wrapcell">${esc(t.fornecedor || "")}<div class="mute">${esc(t.referencia || "")}</div></td><td>${t.emissao ? dmy(t.emissao) : "–"}</td><td>${t.valor != null ? brl(t.valor) : '<span class="mute">não sincronizado</span>'}</td><td>${t.ja_usado ? '<span class="mute">já conciliado</span>' : t.inteiro ? '<span class="tag ok" style="margin:0">valor da OS</span>' : ""}</td></tr>`;
+        const desenhar = () => {
+          const L2 = [...cand.values()].map((t) => ({ ...t, inteiro: Math.abs(t.valor - base) <= tol }));
+          const sel = [...marc].map((k) => cand.get(k)), soma = sel.reduce((a2, t) => a2 + (+t.valor || 0), 0), dif = soma - base, ok = sel.length && Math.abs(dif) <= tol;
+          $("oExtra").innerHTML = `<h3 style="margin-top:14px">Lançamentos do cartão no Volpe</h3>
+            <p class="mute">Cartão ${esc(o.cartao)} · lançamentos até ${brl(base + tol)} com emissão até 7 dias do uso. <b>Marque todos os comprovantes que somam o valor da OS</b> (${brl(base)}) — pode ser um só ou vários.</p>
+            ${L2.length ? `<div class="scroll"><table class="nosort"><thead><tr><th></th><th class="l">Nº Volpe</th><th class="l">Fornecedor / referência</th><th>Emissão</th><th>Valor</th><th></th></tr></thead><tbody>${L2.map(linha).join("")}</tbody></table></div>` : '<p class="mute">Nenhum lançamento do cartão encontrado ainda. Se o Lucas já lançou, a sincronização do Volpe leva até 30 minutos — ou digite os nºs abaixo.</p>'}
+            <form class="bar" id="oFx"><input id="oVid" inputmode="numeric" placeholder="Nºs do Volpe (ex.: 515745, 515746)" style="width:280px" aria-label="Números dos lançamentos no Volpe"><button type="submit">Adicionar nº</button></form>
+            <div class="card" style="margin-top:10px;padding:12px 14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+              <div><div class="mute">Marcados</div><b>${sel.length}</b></div><div><div class="mute">Soma</div><b>${brl(soma)}</b></div><div><div class="mute">Valor da OS</div><b>${brl(base)}</b></div>
+              <div><div class="mute">Diferença</div><b class="${sel.length && !ok ? "neg" : ""}">${sel.length ? fmt(dif) : "–"}</b></div>
+              <button type="button" class="pri" id="oConc" ${sel.length ? "" : "disabled"}>Conciliar ${sel.length > 1 ? `os ${sel.length} lançamentos` : "lançamento"}</button></div>`;
+          $("oFx").onsubmit = async (ev2) => {
+            ev2.preventDefault();
+            const nrs = [...new Set(($("oVid").value.match(/\d+/g) || []))]; if (!nrs.length) return;
+            const falta = nrs.filter((n) => !cand.has(n)).map(Number);
+            if (falta.length) {
+              const [r1, r2] = await Promise.all([sb.from("titulos_pagar").select("volpe_id,empresa,emissao,fornecedor,referencia,valor").in("volpe_id", falta), sb.from("titulos_pagos").select("volpe_id,empresa,emissao,fornecedor,referencia,valor").in("volpe_id", falta)]);
+              for (const n of falta) {
+                const rs = [...(r1.data || []), ...(r2.data || [])].filter((r) => r.volpe_id === n);
+                cand.set(String(n), rs.length ? { volpe_id: n, empresa: rs[0].empresa, emissao: rs[0].emissao, fornecedor: rs[0].fornecedor, referencia: rs[0].referencia, valor: rs.reduce((a2, r) => a2 + +r.valor, 0) } : { volpe_id: n, valor: null, fornecedor: "", referencia: "" });
+              }
+            }
+            nrs.forEach((n) => { if (!cand.get(n).ja_usado) marc.add(n); }); desenhar();
+          };
+          $("oConc").onclick = async () => {
+            if (!sel.length) return;
+            if (!ok && !confirm(sel.some((t) => t.valor == null) ? "Há nº sem valor sincronizado: não dá para conferir a soma. Conciliar mesmo assim?" : `A soma (${brl(soma)}) não bate com o valor da OS (${brl(base)}). Diferença ${fmt(dif)}. Conciliar mesmo assim?`)) return;
+            $("oConc").disabled = true;
+            const { error: e3 } = await sb.rpc("os_conciliar_varios", { p_id: id, p_ids: sel.map((t) => +t.volpe_id) });
+            if (e3) { $("oConc").disabled = false; return msg(/os_conciliar_varios/.test(e3.message) ? "Rode o SQL 57 no Supabase para conciliar vários lançamentos." : limpaErro(e3), true); }
+            await carregar(); abrir(id);
+          };
+        };
+        $("oExtra").onchange = (ev2) => { const c = ev2.target.closest("[data-ck]"); if (!c) return; c.checked ? marc.add(c.dataset.ck) : marc.delete(c.dataset.ck); desenhar(); };
+        // um lançamento com o valor exato já vem marcado
+        const inteiros = [...cand.values()].filter((t) => !t.ja_usado && Math.abs(t.valor - base) <= tol);
+        if (inteiros.length === 1) marc.add(String(inteiros[0].volpe_id));
+        desenhar(); return;
       }
       if (["desfazer_volpe", "desfazer_banco", "desconciliar", "reabrir"].includes(a) && !confirm("Confirma?")) return;
       b.disabled = true; await acao(a); b.disabled = false;

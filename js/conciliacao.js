@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218094050";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218094050";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, casar, dataISO } from "./conciliacao_casar.js?v=20261218094050";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218104428";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218104428";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, casar, dataISO } from "./conciliacao_casar.js?v=20261218104428";
 
 /* Conciliação bancária (SQL 56) — substitui o sistema da Letícia. 1ª versão: Itaú, recebimentos por Pix.
    Banco = Excel "extrato a receber" do Itaú importado aqui · Sistema = movimentos da conta no Volpe (sincronização).
