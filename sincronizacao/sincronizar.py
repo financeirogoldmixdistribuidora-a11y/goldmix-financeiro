@@ -475,7 +475,7 @@ def _conc_contas():
     return cs, ','.join("'" + c + "'" for c in cs)
 
 def rodar_conciliacao(completa, st, mudou, forcar=False):
-    """Movimentos das contas da conciliação (últimos CONC_DIAS dias) e saldo do Volpe ao fim de cada dia: a cada 30 min e no botão."""
+    """Lançamentos das contas da conciliação (últimos CONC_DIAS dias + todos os pendentes) e saldo CONCILIADO do Volpe ao fim de cada dia: a cada 30 min e no botão."""
     if not (forcar or completa or vez(st, 'conc_ts', A_CADA)): return
     try:
         cs, lista = _conc_contas()
@@ -486,17 +486,19 @@ def rodar_conciliacao(completa, st, mudou, forcar=False):
             rows.append({'id': r['id'], 'conta': cl(r['conta']), 'empresa': EMP_FIS.get(str(r['e'] or '').strip()), 'data': _d(r['data']),
                          'movto': r['movto'], 'valor': round(float(r['valor'] or 0), 2), 'cliente': r['cli'], 'cliente_nome': cl(r['nome']),
                          'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'documento': cl(r['doc']), 'nrodoc': cl(r['nro']), 'referencia': cl(r['ref']),
-                         'tipo': cl(r['tipo']), 'origem': cl(r['origem']), 'incluido_em': cl(r['incl']), 'incluido_por': r['owner']})
+                         'tipo': cl(r['tipo']), 'origem': cl(r['origem']), 'incluido_em': cl(r['incl']), 'incluido_por': r['owner'],
+                         'dconc': _d(r['dconc']), 'conciliacao': r['fkconc']})
         h = hsh(rows)
         if not (forcar or completa or st.get('conc') != h): return
         ts = agora(); env = [dict(r, sincronizado_em=ts) for r in rows]
         for i in range(0, len(env), 500): api('POST', 'conc_volpe?on_conflict=id', env[i:i+500], 'resolution=merge-duplicates')
-        api('DELETE', f'conc_volpe?data=gte.{ini}&sincronizado_em=lt.' + urllib.parse.quote(ts))   # baixa cancelada / data alterada no Volpe
-        # saldo ao fim de cada dia = saldo antes da janela + movimentos do dia
+        if rows: api('DELETE', 'conc_volpe?sincronizado_em=lt.' + urllib.parse.quote(ts))   # baixa cancelada, data alterada ou conciliado antes da janela
+        # saldo CONCILIADO ao fim de cada dia (como o Volpe) = saldo conciliado antes da janela + conciliados no dia (DT_CONCILIACAO)
         saldo = {c: 0.0 for c in cs}
         for r in volpe(ler_sql('conc_saldo_ini.sql').replace('{CONTAS}', lista).replace('{INI}', ini)): saldo[cl(r['conta'])] = float(r['saldo'] or 0)
         mov = {}
-        for r in rows: mov[(r['conta'], r['data'])] = mov.get((r['conta'], r['data']), 0.0) + (r['valor'] if r['movto'] == 'C' else -r['valor'])
+        for r in rows:
+            if r['dconc'] and r['dconc'] >= ini: mov[(r['conta'], r['dconc'])] = mov.get((r['conta'], r['dconc']), 0.0) + (r['valor'] if r['movto'] == 'C' else -r['valor'])
         d, fim, sal = datetime.date.fromisoformat(ini), datetime.date.today(), []
         while d <= fim:
             for c in cs:
@@ -507,7 +509,7 @@ def rodar_conciliacao(completa, st, mudou, forcar=False):
         st['conc'] = h; mudou.append(f'conc_volpe: {len(rows)} linhas')
     except Exception as ex:
         if '404' in str(ex) or 'conc_' in str(ex) and 'exist' in str(ex):
-            if not st.get('aviso_conc'): registrar_local('conciliação: falta rodar o SQL 56 no Supabase'); st['aviso_conc'] = True
+            if not st.get('aviso_conc'): registrar_local('conciliação: falta rodar o SQL 56/60 no Supabase'); st['aviso_conc'] = True
         else: log('conciliacao', 0, False, str(ex)); registrar_local(f'ERRO conciliacao {ex}')
         if forcar: raise
 

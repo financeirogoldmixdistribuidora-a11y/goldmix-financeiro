@@ -609,3 +609,8 @@ table.ccal .chj{background:#eceefa}
 .csel{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:10px 0;padding:10px 14px;border:1px solid #f3a48f;border-radius:12px;background:#fff8f6;position:sticky;top:0;z-index:2}
 .clink{border:0;background:none;color:var(--warn);text-decoration:underline;padding:0 2px;min-height:0;font-size:12px}
 .cmod select,.cmod input{width:100%}.cmod #mX{min-height:0;padding:4px 10px;border:0;background:none;font-size:18px}
+/* conciliação: lançamentos do Volpe a conciliar (amarelo, como no Volpe) e rodapé de saldos */
+.cpendv td{background:#fff8d6}
+.ccred{color:#1d4ed8}.cdeb{color:#b91c1c}
+.cvres{margin-top:8px;width:auto;font-size:.92em}.cvres td{padding:2px 10px;text-align:right}.cvres td:first-child{text-align:left}
+.csplit table{font-size:.88em}.csplit td{padding:6px 8px}

@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218115819";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218115819";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato } from "./conciliacao_casar.js?v=20261218115819";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218120220";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218120220";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato } from "./conciliacao_casar.js?v=20261218120220";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -105,7 +105,8 @@ export async function telaConciliacao(main) {
   async function telaPainel() {
     const [y, m] = mes.split("-").map(Number), ini = `${mes}-01`, fim = ymd(new Date(y, m, 0)), nd = new Date(y, m, 0).getDate();
     const ate = fim < hoje ? fim : hoje;
-    const [{ data: r, error }, dias] = await Promise.all([sb.rpc("conc_painel", { p_ini: ini, p_fim: fim }), pagina("conc_dias", "*", "data", (q) => q.gte("data", addDia(ini, -60)).lte("data", fim))]);
+    const [{ data: r, error }, dias, pe] = await Promise.all([sb.rpc("conc_painel", { p_ini: ini, p_fim: fim }), pagina("conc_dias", "*", "data", (q) => q.gte("data", addDia(ini, -60)).lte("data", fim)), sb.rpc("conc_pendentes", { p_ate: hoje })]);
+    const PEND = new Map((pe.data || []).map((x) => [x.conta, x]));   // a conciliar no Volpe (SQL 60)
     if (error) throw new Error(/conc_painel/.test(error.message) ? "O painel precisa do SQL 58 rodado no Supabase." : error.message);
     const R = new Map(r.map((x) => [x.conta + String(x.data).slice(0, 10), x])), D = new Map(dias.map((x) => [x.conta + x.data, x]));
     PAINEL = { R, D, dias };
@@ -126,7 +127,7 @@ export async function telaConciliacao(main) {
     $("cKpis").className = "kpis ckp" + Math.min(5, contas.length + 1);
     $("cKpis").innerHTML = prog + contas.map((c) => {
       const p = precisa(c.codigo).length, f = falta(c.codigo).length, cor = !f ? "--ok" : f <= 2 ? "--warn" : "--hot";
-      return `<div class="card kpi"><div class="mute">${esc(UN[c.empresa] || c.empresa)} · ${esc(c.codigo)}</div><div class="num" style="color:var(${cor})">${f ? `Faltam ${f} dia${f > 1 ? "s" : ""}` : "Em dia"}</div><div class="mute">${f ? "para conciliar" : "tudo conciliado"}</div><div class="cbar"><span style="width:${p ? ((p - f) / p) * 100 : 100}%;background:var(${cor})"></span></div></div>`;
+      return `<div class="card kpi"><div class="mute">${esc(UN[c.empresa] || c.empresa)} · ${esc(c.codigo)}</div><div class="num" style="color:var(${cor})">${f ? `Faltam ${f} dia${f > 1 ? "s" : ""}` : "Em dia"}</div><div class="mute">${f ? "para conciliar" : "tudo conciliado"}</div><div class="cbar"><span style="width:${p ? ((p - f) / p) * 100 : 100}%;background:var(${cor})"></span></div>${PEND.has(c.codigo) ? `<div class="mute" title="Lançamentos sem data de conciliação no Volpe (amarelos), desde ${dmy(PEND.get(c.codigo).mais_antigo)}">A conciliar no Volpe: ${PEND.get(c.codigo).qtd} · C ${brl(+PEND.get(c.codigo).credito)} · D ${brl(+PEND.get(c.codigo).debito)}</div>` : ""}</div>`;
     }).join("");
     const cab = diasMes.map((d) => `<th class="${d === hoje ? "chj" : ""}">${+d.slice(8)}${d === hoje ? "<br><small>Hoje</small>" : ""}</th>`).join("");
     const lin = contas.map((c) => `<tr><td><b>${esc(UN[c.empresa] || c.empresa)}</b> <span class="mute">${esc(c.codigo)}</span></td>${diasMes.map((d) => {
@@ -427,25 +428,43 @@ export async function telaConciliacao(main) {
   }
 
   /* ---------- Extratos (extrato completo de qualquer banco) ---------- */
+  let pendTodos = false;   // Extratos: pendentes do Volpe só do dia ou todos até o dia (como o Volpe mostra)
   async function telaExt() {
-    const [ex, vo, s, sb_, f] = await Promise.all([
+    const ontem = addDia(dia, -1);
+    const [ex, vc, vp, s, s0, sb_, f] = await Promise.all([
       pagina("conc_extrato", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
-      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
+      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("dconc", dia)),                                         // conciliados no Volpe neste dia
+      pagina("conc_volpe", "*", "id", (q) => (pendTodos ? q.lte("data", dia) : q.eq("data", dia)).eq("conta", conta).is("dconc", null)),   // a conciliar ("amarelo")
       sb.from("conc_volpe_saldo").select("saldo").eq("conta", conta).eq("data", dia).maybeSingle(),
+      sb.from("conc_volpe_saldo").select("saldo").eq("conta", conta).eq("data", ontem).maybeSingle(),
       sb.from("conc_banco_saldo").select("saldo").eq("conta", conta).eq("data", dia).maybeSingle(),
       sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
     ]);
     CONF = f.data;
-    const par = casarValores(ex, vo), ED = edita();
-    const sbanco = sb_.data ? +sb_.data.saldo : null, ssis = s.data ? +s.data.saldo : null;
+    const vo = vc.concat(vp), par = casarValores(ex, vo), ED = edita();
+    const sbanco = sb_.data ? +sb_.data.saldo : null, ssis = s.data ? +s.data.saldo : null, sini = s0.data ? +s0.data.saldo : null;
+    const sv = (v) => (v.movto === "D" ? -v.valor : +v.valor), soma = (xs, m) => xs.filter((v) => v.movto === m).reduce((a, v) => a + +v.valor, 0);
     const soE = ex.filter((e) => !par.has("e" + e.id)), soV = vo.filter((v) => !par.has("v" + v.id));
     const k = (t, v, s2, cls = "") => `<div class="card kpi ${cls}"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s2}</div></div>`;
     const dif = sbanco != null && ssis != null ? sbanco - ssis : null;
     $("cKpis").className = "kpis ckp5";
-    $("cKpis").innerHTML = k("Saldo do extrato", sbanco != null ? brl(sbanco) : "–", sbanco != null ? "fim do dia, do arquivo" : "importe o extrato do dia", "kb") + k("Saldo do sistema", ssis != null ? brl(ssis) : "–", "Volpe, fim do dia", "ks")
+    $("cKpis").innerHTML = k("Saldo do extrato", sbanco != null ? brl(sbanco) : "–", sbanco != null ? "fim do dia, do arquivo" : "importe o extrato do dia", "kb") + k("Saldo do sistema", ssis != null ? brl(ssis) : "–", "conciliado no Volpe, fim do dia", "ks")
       + k("Diferença", dif != null ? brl(dif) : "–", "extrato − sistema", dif == null ? "" : Math.abs(dif) < 0.005 ? "kok" : "kd")
-      + k("Só no extrato", brl(soE.reduce((a, e) => a + +e.valor, 0)), `${soE.length} lançamento(s) sem valor igual no Volpe`, "kns") + k("Só no sistema", brl(soV.reduce((a, v) => a + (v.movto === "D" ? -v.valor : +v.valor), 0)), `${soV.length} lançamento(s) sem valor igual no extrato`, "knb");
+      + k("Só no extrato", brl(soE.reduce((a, e) => a + +e.valor, 0)), `${soE.length} lançamento(s) sem valor igual no Volpe`, "kns") + k("Só no sistema", brl(soV.reduce((a, v) => a + sv(v), 0)), `${soV.length} lançamento(s) sem valor igual no extrato`, "knb");
     const tag = (ok) => (ok ? '<span class="tag ok">bate</span>' : '<span class="tag hot">falta</span>');
+    // Volpe: conciliados do dia com saldo corrido (a partir do saldo conciliado de ontem); pendentes em amarelo, sem saldo
+    let corr = sini ?? (ssis != null ? ssis - vc.reduce((a, v) => a + sv(v), 0) : null);
+    const ordC = [...vc].sort((a, b) => a.id - b.id), ordP = [...vp].sort((a, b) => a.data.localeCompare(b.data) || a.id - b.id);
+    const dd = (x) => `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(2, 4)}`;
+    const linV = (v, pend) => {
+      if (!pend && corr != null) corr += sv(v);
+      return `<tr class="${pend ? "cpendv" : ""} ${par.has("v" + v.id) ? "clig" : ""}"><td>${pend ? "N-" + dd(v.data) : dd(v.dconc)}</td>
+        <td class="cnome">${esc(v.referencia || "")}<div class="mute">${esc(v.cliente_nome || v.razao || "")}${v.cliente != null ? " · " + v.cliente : ""} · ${esc(v.documento || "")}</div></td>
+        <td class="ccred">${v.movto === "C" ? fmt(+v.valor) : ""}</td><td class="cdeb">${v.movto === "D" ? fmt(+v.valor) : ""}</td>
+        <td>${!pend && corr != null ? fmt(corr) : ""}</td><td>${tag(par.has("v" + v.id))}</td></tr>`;
+    };
+    const corpoV = ordC.map((v) => linV(v, false)).join("") + ordP.map((v) => linV(v, true)).join("");
+    const cC = soma(vc, "C"), cD = soma(vc, "D"), pC = soma(vp, "C"), pD = soma(vp, "D");
     $("cCorpo").innerHTML = `${linhaConf()}
 <div class="card">
   <div class="bar" style="margin-top:0">${ED ? '<button type="button" class="pri" id="eImp">Importar extrato (Excel, CSV ou OFX)</button><button type="button" id="eCola">Colar extrato</button>' : ""}
@@ -453,17 +472,26 @@ export async function telaConciliacao(main) {
   <div class="msg" id="eMsg"></div>
   <div class="csplit">
     <div><h3 class="cbco">EXTRATO · ${ex.length}</h3><div class="scroll"><table><thead><tr><th>Histórico</th><th>Valor</th><th>Saldo</th><th></th></tr></thead><tbody>
-      ${ex.sort((a, b) => !!par.has("e" + a.id) - !!par.has("e" + b.id) || a.id - b.id).map((e) => `<tr class="${par.has("e" + e.id) ? "clig" : ""}"><td class="cnome">${esc(e.historico)}${e.documento ? `<div class="mute">doc ${esc(e.documento)}</div>` : ""}</td><td>${fmt(e.valor)}</td><td>${e.saldo != null ? fmt(e.saldo) : ""}</td><td>${tag(par.has("e" + e.id))}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem extrato importado para este dia.</td></tr>'}
+      ${ex.sort((a, b) => !!par.has("e" + a.id) - !!par.has("e" + b.id) || a.id - b.id).map((e) => `<tr class="${par.has("e" + e.id) ? "clig" : ""}"><td class="cnome">${esc(e.historico)}${e.documento && !/^\d{8,}$/.test(e.documento) ? `<div class="mute">doc ${esc(e.documento)}</div>` : ""}</td><td>${fmt(e.valor)}</td><td>${e.saldo != null ? fmt(e.saldo) : ""}</td><td>${tag(par.has("e" + e.id))}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem extrato importado para este dia.</td></tr>'}
     </tbody></table></div></div>
-    <div><h3 class="csis">SISTEMA · ${vo.length}</h3><div class="scroll"><table><thead><tr><th>Lançamento (Volpe)</th><th>Valor</th><th></th></tr></thead><tbody>
-      ${vo.sort((a, b) => !!par.has("v" + a.id) - !!par.has("v" + b.id) || a.valor - b.valor).map((v) => `<tr class="${par.has("v" + v.id) ? "clig" : ""}"><td class="cnome">${esc(v.cliente_nome || v.razao || "")} <span class="mute">${v.cliente ?? ""}</span><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div></td><td>${fmt(v.movto === "D" ? -v.valor : +v.valor)}</td><td>${tag(par.has("v" + v.id))}</td></tr>`).join("") || '<tr><td colspan="3" class="mute">Sem lançamentos no Volpe nesta conta e dia.</td></tr>'}
-    </tbody></table></div></div>
+    <div><h3 class="csis">SISTEMA (Volpe) · ${vc.length} conciliado(s) · ${vp.length} a conciliar</h3>
+      <div class="bar" style="margin:4px 0"><label class="mute"><input type="checkbox" id="ePendT" ${pendTodos ? "checked" : ""}> Mostrar todos os pendentes até ${dmy(dia)} (não só os do dia)</label></div>
+      <div class="scroll"><table><thead><tr><th>Dt. conc.</th><th>Referência · cliente</th><th>Crédito</th><th>Débito</th><th>Saldo</th><th></th></tr></thead><tbody>
+      ${corpoV || '<tr><td colspan="6" class="mute">Sem lançamentos no Volpe nesta conta e dia.</td></tr>'}
+    </tbody></table></div>
+    <table class="cvres"><tbody>
+      <tr><td>Saldo inicial conciliado</td><td>${sini != null ? brl(sini) : "–"}</td><td class="mute">A conciliar${pendTodos ? " (até o dia)" : " (do dia)"}</td><td></td></tr>
+      <tr><td class="ccred">Crédito</td><td class="ccred">${brl(cC)}</td><td class="ccred">${brl(pC)}</td><td></td></tr>
+      <tr><td class="cdeb">Débito</td><td class="cdeb">${brl(cD)}</td><td class="cdeb">${brl(pD)}</td><td></td></tr>
+      <tr><td><b>Saldo final conciliado</b></td><td><b>${ssis != null ? brl(ssis) : "–"}</b></td><td>${ssis != null ? brl(ssis + pC - pD) : "–"}</td><td class="mute">se conciliar os pendentes</td></tr>
+    </tbody></table></div>
   </div>
-  <p class="mute">"bate" = há um lançamento de mesmo valor do outro lado (crédito com crédito, débito com débito). Os Pix somados do Itaú ("PIX QRS") são conferidos na aba Recebimentos (Pix).</p>
+  <p class="mute">Como no Extrato Financeiro do Volpe: o saldo do sistema é o saldo <b>conciliado</b> (data de conciliação do Volpe). Em amarelo, os lançamentos ainda a conciliar ("N-" + data do pagamento). "bate" = há um lançamento de mesmo valor do outro lado. Os Pix somados do Itaú ("PIX QRS") são conferidos na aba Recebimentos (Pix).</p>
 </div>`;
     if ($("cConfAbr")) $("cConfAbr").onclick = () => abrirConferencia(conta, dia);
     if ($("eImp")) $("eImp").onclick = () => $("cArqExt").click();
     if ($("eCola")) $("eCola").onclick = colarExtrato;
+    $("ePendT").onchange = (e) => { pendTodos = e.target.checked; mudar(); };
   }
   const msgExt = (t, err) => { const m = $("eMsg"); if (!m) return alert(t); m.className = "msg" + (err ? " err" : ""); m.textContent = t; };
   async function importarExtrato(x, nomeArq) {

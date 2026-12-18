@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218115819";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218115819";
-import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261218115819";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218120220";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218120220";
+import { UNID, situacao, juros, score, linhaFmt, barrasI25, mensagem, foneWhats, diasEntre } from "./receber_util.js?v=20261218120220";
 
 /* Contas a receber · Cobrança — substitui o sistema de cobrança do Lucas Sousa.
    Dados do Volpe (receber_titulos, receber_clientes, receber_parcob) + histórico de cobrança feito aqui (receber_contatos).
