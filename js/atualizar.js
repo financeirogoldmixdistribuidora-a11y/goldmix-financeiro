@@ -1,4 +1,4 @@
-import { sb } from "./app.js?v=20261218164655";
+import { sb } from "./app.js?v=20261218164752";
 
 /* Botão "Atualizar agora": pede ao servidor de sincronização que busque de novo no Volpe só o que a página usa.
    O site não fala com o Volpe: grava um pedido (rpc pedir_atualizacao); o servidor confere os pedidos a cada volta

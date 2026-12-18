@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218164655";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218164655";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218164655";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218164752";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218164752";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218164752";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -258,11 +258,17 @@ export async function telaConciliacao(main) {
       pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("movto", "C").gt("data", dia).lte("data", addDia(dia, 20)).ilike("referencia", "%PIX A%")),
       carregarNota(),
     ]);
-    const ligOutroDia = new Set(l.filter((x) => !(x.data === dia && x.conta === conta)).flatMap((x) => x.volpe_ids));
-    const extras = ant.filter((x) => PIX_AJUSTE.test(norm(x.referencia)) && !ligOutroDia.has(x.id)).map((x) => ({ ...x, outroDia: true }));
-    B = b; V = v.filter((x) => !foraPix(x) && !ligOutroDia.has(x.id)).concat(extras); CONF = f.data; SALDO = s.data;
-    const bIds = new Set(B.map((x) => x.id));
+    // ligações deste dia: as gravadas com esta data e as de outra data que usam Pix deste dia
+    const bIds = new Set(b.map((x) => x.id));
     LIG = l.filter((x) => x.conta === conta && (x.data === dia || x.banco_ids.some((i) => bIds.has(i))));
+    const ligAqui = new Set(LIG.map((x) => x.id));
+    const ligOutroDia = new Set(l.filter((x) => !ligAqui.has(x.id)).flatMap((x) => x.volpe_ids));   // lançamento já usado para Pix de outro dia
+    const extras = ant.filter((x) => PIX_AJUSTE.test(norm(x.referencia)) && !ligOutroDia.has(x.id)).map((x) => ({ ...x, outroDia: true }));
+    const naLig = new Set(LIG.flatMap((x) => x.volpe_ids)), vIds = new Set(v.map((x) => x.id).concat(extras.map((x) => x.id)));
+    B = b; V = v.filter((x) => !foraPix(x) && !ligOutroDia.has(x.id)).concat(extras); CONF = f.data; SALDO = s.data;
+    // lançamento ligado a Pix deste dia mas com outra data no Volpe (ex.: PIX ANTECIPADO já ligado): continua aparecendo aqui
+    const faltam = [...naLig].filter((i) => !vIds.has(i));
+    if (faltam.length) { const { data: xs } = await sb.from("conc_volpe").select("*").in("id", faltam); V = V.concat((xs || []).map((x) => ({ ...x, outroDia: x.data !== dia }))); }
     const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
     VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !foraPix(x));
   }
@@ -313,7 +319,7 @@ export async function telaConciliacao(main) {
     const linV = Vf.filter((v) => okV(v) && okSit(E.ligV.get(v.id), E.sugV.get(v.id))).sort((a, b) => ordem(E.ligV.get(a.id), E.sugV.get(a.id)) - ordem(E.ligV.get(b.id), E.sugV.get(b.id)) || (a.cliente_nome || "").localeCompare(b.cliente_nome || "")).map((v) => {
       const lig = E.ligV.get(v.id), sug = E.sugV.get(v.id);
       return `<tr data-g="${grupo(lig, sug)}" class="${lig ? "clig" : ""}"><td>${ED && !lig ? `<input type="checkbox" data-sv="${v.id}" ${selV.has(v.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
-        <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div>${v.outroDia ? `<div class="cav">Lançado no Volpe em ${dmy(v.data)} para um Pix deste dia</div>` : ""}</td>
+        <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div>${v.outroDia ? `<div class="cav">Lançado no Volpe em ${dmy(v.data)}${v.data > dia ? " para um Pix deste dia" : ""}</div>` : ""}</td>
         <td>${fmt(v.valor)}</td><td>${situ(lig, sug)}</td></tr>`;
     }).join("");
     const cntSit = (f) => B.filter((b) => (f === "falta" ? !E.ligB.has(b.id) : f === "nb" ? !E.ligB.has(b.id) && !E.sugB.has(b.id) : f === "sug" ? !E.ligB.has(b.id) && E.sugB.has(b.id) : E.ligB.has(b.id))).length;
