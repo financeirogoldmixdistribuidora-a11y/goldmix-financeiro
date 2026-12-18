@@ -4,9 +4,10 @@
  * Roda na conta do financeiro (script.google.com), a cada 30 minutos:
  *   1. Mapeamento de pagadores: 1× por dia regrava a planilha "MAPEAMENTO DE PAGADORES (SISTEMA)",
  *      criada ao lado da planilha antiga de mapeamento (a antiga não é mexida – pode ser excluída depois).
- *   2. Extratos importados no sistema: cada importação nova é copiada para a planilha do banco no Drive
- *      "<ANO>/<UNIDADE>/ITAU - <UNIDADE>", aba "PIX RECEBIDOS" (criada se faltar). A aba CONTA não é mexida.
- *      Linha já copiada (mesmo Identificador do Pagamento) não é repetida.
+ *   2. Arquivos importados no sistema → planilha do banco no Drive "<ANO>/<UNIDADE>/<BANCO> - <UNIDADE>" (ITAU, BRADESCO, INTER, BNBF, ITAU-GARANTIA):
+ *      - extrato completo → aba CONTA, no mesmo formato de hoje (UNIDADE · TIPO · CONTA · DATA · HISTÓRICO · VALOR · SALDO TOTAL),
+ *        com a linha "SALDO TOTAL DISPONÍVEL DIA" no fim de cada dia; linha que já está na aba (mesma data, histórico e valor) não é repetida;
+ *      - Pix detalhado do Itaú → aba "PIX RECEBIDOS" (não repete o Identificador do Pagamento).
  *
  * Instalação (uma vez) – pode ficar no MESMO projeto "Boletos no Drive" (usa a mesma SUPABASE_SECRET_KEY):
  *   1. No projeto, "+" ao lado de Arquivos → Script → nome "conciliacao_drive" → colar este arquivo inteiro → Salvar.
@@ -24,6 +25,7 @@ const CONC_MAPA_NOME = 'MAPEAMENTO DE PAGADORES (SISTEMA)';
 function concProp_(k) { return (PropertiesService.getScriptProperties().getProperty(k) || '').trim(); }
 const CONC_UNIDADES = { FOR: 'FORTALEZA', BEL: 'BELEM', NAT: 'NATAL', LAB: 'NEXT LAB' };
 const CONC_ABA = 'PIX RECEBIDOS';
+const CONC_CAB_CONTA = ['UNIDADE', 'TIPO', 'CONTA', 'DATA', 'HISTÓRICO', 'VALOR', 'SALDO TOTAL'];
 const CONC_CAB = ['UNIDADE', 'CONTA', 'DATA', 'HORA', 'TIPO', 'PAGADOR', 'CPF/CNPJ', 'VALOR RECEBIDO', 'TARIFA', 'DEVOLVIDO', 'VALOR', 'IDENTIFICADOR', 'IMPORTADO EM'];
 
 function concInstalar() {
@@ -82,7 +84,7 @@ function concExtratos_() {
   fila.forEach(imp => {
     try {
       const n = concCopiar_(imp, cache);
-      concRpc_('conc_drive_ok', { p_id: imp.id, p_msg: n + ' linha(s) copiadas para ' + CONC_ABA });
+      concRpc_('conc_drive_ok', { p_id: imp.id, p_msg: n + ' linha(s) copiadas para ' + (imp.tipo === 'extrato' ? 'CONTA' : CONC_ABA) });
       Logger.log('Importação ' + imp.id + ': ' + n + ' linha(s) copiadas.');
     } catch (e) { Logger.log('Importação ' + imp.id + ': ' + e); }
   });
@@ -91,7 +93,8 @@ function concExtratos_() {
 function concNorm_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
 
 function concPlanilha_(imp, cache) {
-  const und = CONC_UNIDADES[imp.empresa] || imp.empresa, chave = imp.ano + '|' + und;
+  const und = CONC_UNIDADES[imp.empresa] || imp.empresa, arqNome = imp.arquivo_drive || 'ITAU', aba = imp.tipo === 'extrato' ? 'CONTA' : CONC_ABA;
+  const chave = imp.ano + '|' + und + '|' + arqNome + '|' + aba;
   if (cache[chave]) return cache[chave];
   // pasta do ano (as conhecidas ou uma pasta com o nome do ano ao lado delas)
   let ano = null;
@@ -106,26 +109,41 @@ function concPlanilha_(imp, cache) {
   let pasta = null; const fs = ano.getFolders();
   while (fs.hasNext()) { const f = fs.next(); if (concNorm_(f.getName()) === und) { pasta = f; break; } }
   if (!pasta) pasta = ano.createFolder(und);
-  // planilha do Itaú da unidade (não a de garantia)
+  // planilha do banco na pasta da unidade (a do Itaú não é a de garantia)
   let arq = null; const as = pasta.getFilesByType(MimeType.GOOGLE_SHEETS);
-  while (as.hasNext()) { const a = as.next(), n = concNorm_(a.getName()); if (n.indexOf('ITAU') === 0 && n.indexOf('GARANTIA') < 0) { arq = a; break; } }
+  while (as.hasNext()) { const a = as.next(), n = concNorm_(a.getName()).replace(/\s*-\s*/g, '-'); if (n.indexOf(arqNome) === 0 && (arqNome !== 'ITAU' || n.indexOf('GARANTIA') < 0)) { arq = a; break; } }
   let ss;
   if (arq) ss = SpreadsheetApp.openById(arq.getId());
-  else { ss = SpreadsheetApp.create('ITAU - ' + und); DriveApp.getFileById(ss.getId()).moveTo(pasta); }
-  let sh = ss.getSheetByName(CONC_ABA);
+  else { ss = SpreadsheetApp.create(arqNome + ' - ' + und); DriveApp.getFileById(ss.getId()).moveTo(pasta); }
+  let sh = ss.getSheetByName(aba);
   if (!sh) {
-    sh = ss.insertSheet(CONC_ABA);
-    sh.getRange(1, 1, 1, CONC_CAB.length).setValues([CONC_CAB]).setFontWeight('bold');
+    sh = ss.insertSheet(aba);
+    const cab = aba === 'CONTA' ? CONC_CAB_CONTA : CONC_CAB;
+    sh.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold');
     sh.setFrozenRows(1);
-    sh.getRange('G:G').setNumberFormat('@'); sh.getRange('L:L').setNumberFormat('@');
+    if (aba !== 'CONTA') { sh.getRange('G:G').setNumberFormat('@'); sh.getRange('L:L').setNumberFormat('@'); }
   }
-  const ult = sh.getLastRow(), ja = new Set(ult > 1 ? sh.getRange(2, 12, ult - 1, 1).getValues().map(r => String(r[0])) : []);
+  const ult = sh.getLastRow(), ja = new Map();
+  if (ult > 1) {
+    if (aba === 'CONTA') sh.getRange(2, 4, ult - 1, 4).getValues().forEach(r => { const k = concChave_(r[0], r[1], r[2] === '' ? r[3] : r[2]); ja.set(k, (ja.get(k) || 0) + 1); });
+    else sh.getRange(2, 12, ult - 1, 1).getValues().forEach(r => ja.set(String(r[0]), 1));
+  }
   return (cache[chave] = { sh, ja, und });
+}
+
+// data · histórico · valor (centavos) de uma linha da aba CONTA, para não repetir o que já está lá
+function concChave_(data, hist, valor) {
+  let d = data instanceof Date ? Utilities.formatDate(data, 'America/Sao_Paulo', 'yyyy-MM-dd') : String(data || '').trim();
+  const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) d = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  let v = valor;
+  if (typeof v !== 'number') { const t = String(v || '').replace(/[R$\s]/g, ''); v = t.indexOf(',') >= 0 ? parseFloat(t.replace(/\./g, '').replace(',', '.')) : parseFloat(t); }
+  return d + '|' + concNorm_(hist) + '|' + (isNaN(v) ? '' : Math.round(v * 100));
 }
 
 function concCopiar_(imp, cache) {
   const linhas = imp.linhas || [];
   if (!linhas.length) return 0;
+  if (imp.tipo === 'extrato') return concCopiarExtrato_(imp, cache);
   const p = concPlanilha_(imp, cache), agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
   const novas = linhas.filter(l => !p.ja.has(String(l.e2e))).map(l => [
     p.und, imp.conta, l.data.split('-').reverse().join('/'), l.hora || '', l.tipo || '', l.nome || '', l.doc || '',
@@ -133,6 +151,20 @@ function concCopiar_(imp, cache) {
   if (!novas.length) return 0;
   p.sh.getRange(p.sh.getLastRow() + 1, 1, novas.length, CONC_CAB.length).setValues(novas);
   novas.forEach(r => p.ja.add(r[11]));
+  return novas.length;
+}
+
+// extrato completo → aba CONTA (mesmo formato que a Letícia usa hoje)
+function concCopiarExtrato_(imp, cache) {
+  const p = concPlanilha_(imp, cache), novas = [];
+  imp.linhas.forEach(l => {
+    const saldo = l.valor == null, k = concChave_(l.data, l.historico, saldo ? l.saldo : l.valor), n = p.ja.get(k) || 0;
+    if (n > 0) { p.ja.set(k, n - 1); return; }   // já está na planilha
+    novas.push([p.und, 'BANCO', imp.rotulo || imp.arquivo_drive, l.data.split('-').reverse().join('/'), l.historico,
+      saldo ? '' : Number(l.valor), l.saldo == null ? '' : Number(l.saldo)]);
+  });
+  if (!novas.length) return 0;
+  p.sh.getRange(p.sh.getLastRow() + 1, 1, novas.length, CONC_CAB_CONTA.length).setValues(novas);
   return novas.length;
 }
 

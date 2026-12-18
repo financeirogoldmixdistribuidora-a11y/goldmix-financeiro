@@ -1,8 +1,8 @@
 // Ao abrir o sistema: janela com as solicitações (OS) esperando a aprovação desta pessoa, dentro da alçada dela.
 // Aparece uma vez por sessão (e de novo se chegarem pendências novas). As regras de verdade ficam no banco (SQL 40).
-import { sb, ctx, VER_COMO } from "./app.js?v=20261218104428";
-import { esc, brl, when } from "./util.js?v=20261218104428";
-import { podeAprovarOS, TIPO } from "./os.js?v=20261218104428";
+import { sb, ctx, VER_COMO } from "./app.js?v=20261218110000";
+import { esc, brl, when } from "./util.js?v=20261218110000";
+import { podeAprovarOS, TIPO } from "./os.js?v=20261218110000";
 
 let NOMES = {}, LOCS = {};
 

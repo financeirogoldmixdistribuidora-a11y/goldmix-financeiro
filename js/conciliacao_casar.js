@@ -140,3 +140,98 @@ export function linhasPlanilha(XLSX, ws) {
   ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxR, c: maxC } });
   return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
 }
+
+/* ---------- extrato completo de qualquer banco ---------- */
+const SALDO_RE = /^(SALDO|S A L D O)\b/;
+const ehSaldo = (h) => SALDO_RE.test(norm(h));
+const chaveLinha = (cont, d, h, v) => { const k = `${d}|${norm(h).slice(0, 80)}|${cent(v)}`; const n = (cont.get(k) || 0) + 1; cont.set(k, n); return `${k}|${n}`; };
+function numExt(v) {   // "1.234,56 D", "-R$ 11.760,65", "R$ -", 1234.5
+  if (typeof v === "number") return v;
+  let s = String(v ?? "").trim(); if (!s) return null;
+  const neg = /^-|-$|\bD$/i.test(s.replace(/\s/g, "")) || /^\(.*\)$/.test(s);
+  s = s.replace(/[R$\s()CD+]/gi, "").replace(/-/g, "");
+  if (!s) return 0;
+  const n = parseFloat(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s);
+  return isNaN(n) ? null : neg ? -n : n;
+}
+// saldo do fim de cada dia: linha "SALDO … DIA" do banco; senão o saldo da última linha do dia; senão saldo anterior + movimentos
+function saldosDoDia(linhas, saldoLinhas, saldoAnterior, desc) {
+  const out = new Map();
+  for (const s of saldoLinhas) if (s.dia) out.set(s.data, s.saldo);
+  const ord = desc ? [...linhas].reverse() : linhas;
+  for (const l of ord) if (l.saldo != null && !saldoLinhas.some((s) => s.dia && s.data === l.data)) out.set(l.data, l.saldo);
+  if (!out.size && saldoAnterior != null) {
+    let s = saldoAnterior; const porDia = new Map();
+    for (const l of [...linhas].sort((a, b) => a.data.localeCompare(b.data))) porDia.set(l.data, (porDia.get(l.data) || 0) + l.valor);
+    for (const [d, v] of [...porDia].sort()) { s += v; out.set(d, Math.round(s * 100) / 100); }
+  }
+  return [...out].map(([data, saldo]) => ({ data, saldo })).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+// Excel, CSV ou texto colado do banco: acha a linha de títulos (data, histórico/descrição/lançamento, valor ou crédito/débito, saldo)
+export function lerExtrato(rows) {
+  const info = {}; let h = -1, C = null;
+  const col = (cab, ...nomes) => { for (const n of nomes) { const i = cab.findIndex((c) => c === n); if (i >= 0) return i; } for (const n of nomes) { const i = cab.findIndex((c) => c.startsWith(n)); if (i >= 0) return i; } return -1; };
+  for (let i = 0; i < Math.min(rows.length, 60); i++) {
+    const r = rows[i] || [], k = norm(r[0]);
+    const tx = norm(r.filter((x) => x != null).join(" "));
+    const ag = tx.match(/AGENCIA\s*:?\s*(\d[\d-]*)/), ct = tx.match(/CONTA(?: CORRENTE)?\s*:?\s*(\d[\d.-]*)/);
+    if (ag && !info.agencia) info.agencia = dig(ag[1]); if (ct && !info.conta) info.conta = dig(ct[1]);
+    const cab = r.map(norm);
+    const c = { data: col(cab, "DATA", "DATA LANCAMENTO", "DATA MOV", "DT"), hist: col(cab, "HISTORICO", "LANCAMENTO", "LANCAMENTOS", "DESCRICAO", "DETALHAMENTO", "MEMO"),
+      valor: col(cab, "VALOR", "VALOR (R$)", "VALOR R$"), cred: col(cab, "CREDITO", "CREDITO (R$)", "ENTRADA"), deb: col(cab, "DEBITO", "DEBITO (R$)", "SAIDA"),
+      saldo: col(cab, "SALDO", "SALDO (R$)", "SALDO TOTAL"), doc: col(cab, "DOCUMENTO", "DOC", "N DOCUMENTO", "NUMERO DOCUMENTO"), razao: col(cab, "RAZAO SOCIAL", "NOME", "FAVORECIDO") };
+    if (c.data >= 0 && c.hist >= 0 && (c.valor >= 0 || c.cred >= 0 || c.deb >= 0)) { h = i; C = c; break; }
+  }
+  if (h < 0) {   // colado sem títulos: data · histórico · valor · (saldo)
+    const r0 = rows.find((r) => r && dataISO(r[0]));
+    if (!r0) throw new Error("Não achei as colunas do extrato (Data, Histórico/Lançamento, Valor). Confira o arquivo ou cole com essas colunas.");
+    h = rows.indexOf(r0) - 1; C = { data: 0, hist: 1, valor: 2, cred: -1, deb: -1, saldo: rows.some((r) => r && r.length > 3 && String(r[3] ?? "").trim()) ? 3 : -1, doc: -1, razao: -1 };
+  }
+  const linhas = [], saldoLinhas = [], cont = new Map(); let ult = null, saldoAnterior = null;
+  for (const r of rows.slice(h + 1)) {
+    if (!r || !r.some((x) => x != null && String(x).trim() !== "")) continue;
+    let data = dataISO(r[C.data]); if (!data) data = ult; if (!data) continue; ult = data;
+    let hist = String(r[C.hist] ?? "").trim(); if (C.razao >= 0 && r[C.razao] && String(r[C.razao]).trim() !== "-") hist += " " + String(r[C.razao]).trim();
+    const vl = C.valor >= 0 ? numExt(r[C.valor]) : (numExt(r[C.cred]) || 0) - Math.abs(numExt(r[C.deb]) || 0);
+    const sd = C.saldo >= 0 ? numExt(r[C.saldo]) : null;
+    if (ehSaldo(hist)) {
+      const v = sd ?? vl; if (v == null) continue;
+      if (/ANTERIOR/.test(norm(hist))) saldoAnterior = v; else saldoLinhas.push({ data, saldo: v, dia: true });
+      continue;
+    }
+    if (vl == null || (vl === 0 && !hist)) continue;
+    linhas.push({ data, historico: hist || "(sem histórico)", documento: C.doc >= 0 && r[C.doc] != null ? String(r[C.doc]).trim() || null : null, valor: Math.round(vl * 100) / 100, saldo: sd, chave: chaveLinha(cont, data, hist, vl) });
+  }
+  const ds = linhas.map((l) => l.data).concat(saldoLinhas.map((s) => s.data)).sort();
+  const desc = linhas.length > 1 && linhas[0].data > linhas[linhas.length - 1].data;
+  return { ...info, ini: ds[0], fim: ds[ds.length - 1], linhas, saldos: saldosDoDia(linhas, saldoLinhas, saldoAnterior, desc) };
+}
+
+// OFX (todos os bancos exportam): lançamentos, conta e saldo final
+export function lerOFX(txt) {
+  const tag = (b, t) => { const m = b.match(new RegExp(`<${t}>([^<\\r\\n]*)`, "i")); return m ? m[1].trim() : null; };
+  const d8 = (s) => (s && /^\d{8}/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
+  const info = { agencia: dig(tag(txt, "BRANCHID")), conta: dig(tag(txt, "ACCTID")) };
+  const linhas = [], cont = new Map();
+  for (const b of txt.split(/<STMTTRN>/i).slice(1)) {
+    const data = d8(tag(b, "DTPOSTED")), v = numExt(String(tag(b, "TRNAMT") || "").replace(",", ".")); if (!data || v == null) continue;
+    const hist = [tag(b, "MEMO"), tag(b, "NAME")].filter(Boolean).join(" ").trim(), fit = tag(b, "FITID");
+    linhas.push({ data, historico: hist || "(sem histórico)", documento: tag(b, "CHECKNUM") || tag(b, "REFNUM"), valor: v, saldo: null, chave: fit ? `OFX|${fit}|${data}|${cent(v)}` : chaveLinha(cont, data, hist, v) });
+  }
+  const bal = txt.match(/<LEDGERBAL>([\s\S]*?)(<\/LEDGERBAL>|<AVAILBAL>|$)/i), saldos = [];
+  if (bal) { const d = d8(tag(bal[1], "DTASOF")), v = numExt(String(tag(bal[1], "BALAMT") || "").replace(",", ".")); if (d && v != null) saldos.push({ data: d, saldo: v }); }
+  const ds = linhas.map((l) => l.data).sort();
+  return { ...info, ini: ds[0], fim: ds[ds.length - 1], linhas, saldos };
+}
+
+// texto colado (Ctrl+C do site do banco ou da planilha) → linhas e colunas
+export const colado = (txt) => String(txt || "").split(/\r?\n/).map((l) => l.split("\t")).filter((r) => r.some((c) => c.trim()));
+
+// extrato × Volpe pelo valor (crédito com C, débito com D): pares de mesmo valor e o que sobra de cada lado
+export function casarValores(extrato, volpe) {
+  const livres = new Map(), par = new Map();
+  for (const v of volpe) { const k = (v.movto === "D" ? -1 : 1) * cent(v.valor); livres.set(k, (livres.get(k) || []).concat(v.id)); }
+  for (const e of extrato) { const k = cent(e.valor), l = livres.get(k); if (l && l.length) { const v = l.shift(); par.set("e" + e.id, v); par.set("v" + v, e.id); } }
+  return par;
+}

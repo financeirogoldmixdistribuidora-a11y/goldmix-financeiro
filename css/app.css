@@ -597,3 +597,15 @@ table.ccal .chj{background:#eceefa}
 .cav{font-size:12px;color:var(--warn)}
 .tag.csug{background:#e6ecff;color:#1d3fbf}button.tag{border:0;cursor:pointer;min-height:0}
 .cfech{border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}.cfech.ok{background:#e3f4ea;color:var(--ok)}.cfech.div{background:#fdf0dc;color:var(--warn)}
+.cmod{position:fixed;inset:0;background:rgba(0,0,30,.45);z-index:20;display:grid;place-items:center;padding:16px}.cmod[hidden]{display:none}
+.cmod>.card{width:min(560px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px}.cmod label{display:block}.cmod textarea{width:100%}
+.cstat{border-radius:10px;padding:10px 12px;font-weight:600;background:var(--soft);color:var(--mute)}.cstat.ok{background:#e3f4ea;color:var(--ok)}.cstat.div{background:#fdf0dc;color:var(--warn)}
+.cfech.pend{background:#fde8e2;color:var(--hot)}
+.cbar{height:6px;border-radius:9px;background:var(--soft);margin-top:10px;overflow:hidden}.cbar span{display:block;height:100%;background:var(--navy);border-radius:9px}
+.kpis.ckp5{grid-template-columns:repeat(5,minmax(0,1fr))}.kpis.ckp2{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis.ckp3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.ckp4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1000px){.kpis.ckp5,.kpis.ckp4,.kpis.ckp3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpis .kpi .num{font-size:clamp(18px,2vw,26px)}.kpi.kb{background:#ecfaf2}.kpi.ks{background:#eef3ff}.kpi.kd .num,.kpi.knb .num,.kpi.kns .num{color:var(--hot)}.kpi.kok .num{color:var(--ok)}.kpi.kd{background:#fff1ee}.kpi.knb{background:#fff8ec}.kpi.kns{background:#f8f0ff}
+.kpi.cprog{background:#eef3ff}
+.csel{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:10px 0;padding:10px 14px;border:1px solid #f3a48f;border-radius:12px;background:#fff8f6;position:sticky;top:0;z-index:2}
+.clink{border:0;background:none;color:var(--warn);text-decoration:underline;padding:0 2px;min-height:0;font-size:12px}
+.cmod select,.cmod input{width:100%}.cmod #mX{min-height:0;padding:4px 10px;border:0;background:none;font-size:18px}

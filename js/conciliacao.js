@@ -1,44 +1,54 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218104428";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218104428";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, casar, dataISO } from "./conciliacao_casar.js?v=20261218104428";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218110000";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218110000";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores } from "./conciliacao_casar.js?v=20261218110000";
 
-/* Conciliação bancária (SQL 56) — substitui o sistema da Letícia. 1ª versão: Itaú, recebimentos por Pix.
-   Banco = Excel "extrato a receber" do Itaú importado aqui · Sistema = movimentos da conta no Volpe (sincronização).
-   Abas: Painel (calendário conta × dia) · Recebimentos do dia (banco × sistema, ligações e fechamento) · Pagadores (mapeamento) · Importações. */
+/* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
+   · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
+     clicar no dia abre a Conferência diária (saldos, motivo e observação quando há divergência, ou "OK direto").
+   · Recebimentos (Pix): Excel "extrato a receber" do Itaú × entradas do Volpe (sem cartões e boletos), ligações e mapeamento de pagadores.
+   · Extratos: extrato completo de qualquer banco (Excel, CSV, OFX ou colado) → lançamentos e saldo do dia; comparação com o Volpe pelo valor.
+   · Pagadores (mapeamento) · Importações (e a cópia no Drive). */
 
 const UN = { FOR: "Fortaleza", BEL: "Belém", NAT: "Natal", LAB: "Next Lab" };
-const ORDEM = ["FOR", "NAT", "BEL", "LAB"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const MOTIVOS = ["PIX faltando", "Baixa em outro dia", "Lançamento a menor/maior", "Tarifa ou juros não lançados", "Dívida entre unidades", "Lançamento em duplicidade", "Transferência não lançada", "Outros"];
+const FORA_PIX = ["BO", "CC", "CD"];   // boletos e cartões: conciliação à parte, não entram nos recebimentos por Pix
 const addDia = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return ymd(x); };
-const dm = (d) => d.slice(8, 10) + "/" + d.slice(5, 7);
 const cent = (v) => Math.round((+v || 0) * 100);
+const fimDeSemana = (d) => [0, 6].includes(new Date(d + "T12:00:00").getDay());
+const sinal = (v) => (Math.abs(v) < 0.005 ? "" : v > 0 ? "Crédito" : "Débito");
+const fmtDoc = (d) => (!d ? "" : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d);
+const numIn = (s) => { s = String(s ?? "").trim().replace(/[R$\s]/g, ""); if (!s) return null; const n = parseFloat(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s); return isNaN(n) ? null : n; };
 
 export const veConciliacao = () => ctx.perfil.admin || podeVer("conciliacao");
 
 export async function telaConciliacao(main) {
   const hoje = ymd(new Date());
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
-  let CONTAS = [], PAG = [], IDX = null, aba = qs.get("aba") || "dia", conta = qs.get("conta") || "", dia = qs.get("dia") || addDia(hoje, -1), mes = (qs.get("dia") || hoje).slice(0, 7);
-  let B = [], V = [], VO = [], LIG = [], FECH = null, SALDO = null, RES = null, docSel = null, selB = new Set(), selV = new Set(), busca = "", fPag = "", NOMES = new Map();
+  let CONTAS = [], PAG = [], IDX = null, aba = qs.get("aba") || "painel", conta = qs.get("conta") || "", dia = qs.get("dia") || hoje, mes = (qs.get("dia") || hoje).slice(0, 7);
+  let banco = "", unid = "", B = [], V = [], VO = [], LIG = [], CONF = null, SALDO = null, docSel = null, selB = new Set(), selV = new Set(), busca = "", fSit = "", fPag = "", NOMES = new Map();
   const edita = (c = conta) => !VER_COMO && (ctx.perfil.admin || podeEditar("conciliacao", CONTAS.find((x) => x.codigo === c)?.empresa));
   const editaAlgum = () => !VER_COMO && (ctx.perfil.admin || podeEditar("conciliacao"));
-  const nomeConta = (c) => { const x = CONTAS.find((k) => k.codigo === c); return x ? `${x.banco} ${UN[x.empresa] || x.empresa}` : c; };
+  const ct = (c) => CONTAS.find((k) => k.codigo === c);
+  const nomeConta = (c) => { const x = ct(c); return x ? `${x.banco} ${UN[x.empresa] || x.empresa}` : c; };
+  const bancos = () => [...new Set(CONTAS.map((c) => c.banco))];
 
   main.innerHTML = `
 <header class="band hero" style="padding-bottom:18px"><div class="wrap">
-  <div class="top"><div><h1>Conciliação bancária</h1><div class="mute">Banco (Excel do Itaú) × Sistema (Volpe) · mapeamento de pagadores</div></div>
+  <div class="top"><div><h1>Conciliação bancária</h1><div class="mute" id="cSub">Extrato do banco × sistema (Volpe) · fechamento diário pelo saldo</div></div>
     <div class="filters"><div id="cFil" style="display:contents"></div></div></div>
   <div class="kpis" id="cKpis"></div>
 </div></header>
 <section class="band"><div class="wrap">
   <div class="abas" role="tablist" id="cAbas">
-    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="dia">Recebimentos do dia</button>
+    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="dia">Recebimentos (Pix)</button><button role="tab" data-a="ext">Extratos</button>
     <button role="tab" data-a="pag">Pagadores</button><button role="tab" data-a="imp">Importações</button>
   </div>
   <div id="cCorpo"><div class="card mute">Carregando…</div></div>
 </div></section>
-<input type="file" id="cArq" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqMap" accept=".xlsx,.xls,.csv" hidden>
-<div class="ov" id="cOv"><div class="pane" id="cPane" role="dialog" aria-modal="true"></div></div>`;
+<input type="file" id="cArq" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqMap" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqExt" accept=".xlsx,.xls,.csv,.ofx,.txt" hidden>
+<div class="ov" id="cOv"><div class="pane" id="cPane" role="dialog" aria-modal="true"></div></div>
+<div class="cmod" id="cMod" hidden><div class="card" id="cModC" role="dialog" aria-modal="true" aria-labelledby="cModT"></div></div>`;
 
   /* ---------- carga ---------- */
   async function pagina(tab, cols, ord, filtro) {
@@ -52,84 +62,167 @@ export async function telaConciliacao(main) {
   }
   async function carregarBase() {
     const { data, error } = await sb.from("conc_contas").select("*").eq("ativa", true);
-    if (error) { $("cCorpo").innerHTML = `<div class="card"><p class="mute">A conciliação precisa do SQL 56 rodado no Supabase.</p><code>${esc(error.message)}</code></div>`; throw error; }
-    CONTAS = data.filter((c) => ctx.perfil.admin || podeVer("conciliacao", c.empresa)).sort((a, b) => ORDEM.indexOf(a.empresa) - ORDEM.indexOf(b.empresa));
-    if (!CONTAS.find((c) => c.codigo === conta)) conta = CONTAS[0]?.codigo || "";
+    if (error) { $("cCorpo").innerHTML = `<div class="card"><p class="mute">A conciliação precisa do SQL 56 e do 58 rodados no Supabase.</p><code>${esc(error.message)}</code></div>`; throw error; }
+    CONTAS = data.filter((c) => ctx.perfil.admin || podeVer("conciliacao", c.empresa)).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.codigo.localeCompare(b.codigo));
+    if (!ct(conta)) conta = CONTAS[0]?.codigo || "";
+    banco = ct(conta)?.banco || bancos()[0] || "";
     await carregarPagadores();
+    const { data: n } = await sb.rpc("nomes_usuarios"); NOMES = new Map((n || []).map((u) => [u.id, u.nome]));
   }
   async function carregarPagadores() { PAG = await pagina("conc_pagadores", "*", "id"); IDX = indicePagadores(PAG); }
-  async function carregarDia() {
-    const [b, v, vo, l, f, s] = await Promise.all([
-      pagina("conc_banco", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
-      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("data", dia).eq("movto", "C")),
-      // para os avisos: mesma conta em dias próximos e outras contas no mesmo dia
-      pagina("conc_volpe", "id,conta,data,valor,cliente,cliente_nome,razao,cnpj", "id", (q) => q.eq("movto", "C").gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5)).in("conta", CONTAS.map((c) => c.codigo))),
-      pagina("conc_vinculos", "*", "id", (q) => q.eq("conta", conta).gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5))),
-      sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
-      sb.from("conc_volpe_saldo").select("saldo,sincronizado_em").eq("conta", conta).eq("data", dia).maybeSingle(),
-    ]);
-    B = b; V = v; LIG = l.filter((x) => x.data === dia); FECH = f.data; SALDO = s.data;
-    const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
-    VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id));
-    const ids = [...new Set([...LIG.map((x) => x.por), FECH?.por].filter(Boolean))];
-    if (ids.length) { const { data: n } = await sb.rpc("nomes_usuarios"); NOMES = new Map((n || []).map((u) => [u.id, u.nome])); }
-  }
 
   /* ---------- filtros do topo ---------- */
+  const selConta = () => `<label class="mute">Conta<br><select id="cConta">${bancos().map((b) => `<optgroup label="${esc(b)}">${CONTAS.filter((c) => c.banco === b).map((c) => `<option value="${c.codigo}" ${c.codigo === conta ? "selected" : ""}>${esc(nomeConta(c.codigo))} · ${esc(c.codigo)}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
+  const selDia = () => `<label class="mute">Dia<br><span style="display:flex;gap:4px"><button type="button" id="cAnt" aria-label="Dia anterior">‹</button><input type="date" id="cDia" value="${dia}"><button type="button" id="cProx" aria-label="Próximo dia">›</button></span></label>`;
   function filtros() {
-    const sel = `<label class="mute">Conta<br><select id="cConta">${CONTAS.map((c) => `<option value="${c.codigo}" ${c.codigo === conta ? "selected" : ""}>${esc(nomeConta(c.codigo))} · ${esc(c.codigo)}</option>`).join("")}</select></label>`;
-    $("cFil").innerHTML = aba === "dia" ? `${sel}<label class="mute">Dia<br><span style="display:flex;gap:4px"><button type="button" id="cAnt" aria-label="Dia anterior">‹</button><input type="date" id="cDia" value="${dia}"><button type="button" id="cProx" aria-label="Próximo dia">›</button></span></label>`
-      : aba === "painel" ? `<label class="mute">Mês<br><input type="month" id="cMes" value="${mes}"></label>` : "";
-    if ($("cConta")) $("cConta").onchange = (e) => { conta = e.target.value; mudar(); };
+    $("cFil").innerHTML = aba === "painel"
+      ? `<label class="mute">Mês e ano<br><input type="month" id="cMes" value="${mes}"></label>
+         <label class="mute">Banco / conta<br><select id="cBanco">${bancos().map((b) => `<option value="${esc(b)}" ${b === banco ? "selected" : ""}>${esc(b)} · ${CONTAS.filter((c) => c.banco === b).map((c) => c.codigo).join(", ")}</option>`).join("")}</select></label>
+         <label class="mute">Unidade<br><select id="cUnid"><option value="">Todas as unidades</option>${Object.entries(UN).map(([k, n]) => `<option value="${k}" ${k === unid ? "selected" : ""}>${n}</option>`).join("")}</select></label>`
+      : ["dia", "ext"].includes(aba) ? selConta() + selDia() : "";
+    if ($("cConta")) $("cConta").onchange = (e) => { conta = e.target.value; banco = ct(conta).banco; mudar(); };
     if ($("cDia")) { $("cDia").onchange = (e) => { if (e.target.value) { dia = e.target.value; mudar(); } }; $("cAnt").onclick = () => { dia = addDia(dia, -1); mudar(); }; $("cProx").onclick = () => { dia = addDia(dia, 1); mudar(); }; }
     if ($("cMes")) $("cMes").onchange = (e) => { if (e.target.value) { mes = e.target.value; mudar(); } };
+    if ($("cBanco")) $("cBanco").onchange = (e) => { banco = e.target.value; mudar(); };
+    if ($("cUnid")) $("cUnid").onchange = (e) => { unid = e.target.value; mudar(); };
   }
   function abas() { for (const b of $("cAbas").querySelectorAll("button")) b.setAttribute("aria-selected", b.dataset.a === aba); }
   $("cAbas").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (b) { aba = b.dataset.a; mudar(); } };
   async function mudar() {
-    selB.clear(); selV.clear(); abas(); filtros(); $("cKpis").innerHTML = "";
+    selB.clear(); selV.clear(); abas(); filtros(); $("cKpis").innerHTML = ""; $("cKpis").className = "kpis";
     $("cCorpo").innerHTML = '<div class="card mute">Carregando…</div>';
     try {
       if (aba === "painel") await telaPainel();
       else if (aba === "dia") { await carregarDia(); telaDia(); }
+      else if (aba === "ext") await telaExt();
       else if (aba === "pag") telaPag();
       else await telaImp();
     } catch (e) { $("cCorpo").innerHTML = `<div class="card"><p class="msg err">${esc(e.message || e)}</p></div>`; }
   }
 
-  /* ---------- Painel: calendário conta × dia ---------- */
+  /* ---------- Painel ---------- */
+  let PAINEL = null;
   async function telaPainel() {
     const [y, m] = mes.split("-").map(Number), ini = `${mes}-01`, fim = ymd(new Date(y, m, 0)), nd = new Date(y, m, 0).getDate();
-    const [{ data: r, error }, dias] = await Promise.all([sb.rpc("conc_resumo", { p_ini: ini, p_fim: fim }), pagina("conc_dias", "*", "data", (q) => q.gte("data", ini).lte("data", fim))]);
-    if (error) throw error;
-    const R = new Map(r.map((x) => [x.conta + x.data.slice(0, 10), x])), D = new Map(dias.map((x) => [x.conta + x.data, x]));
+    const ate = fim < hoje ? fim : hoje;
+    const [{ data: r, error }, dias] = await Promise.all([sb.rpc("conc_painel", { p_ini: ini, p_fim: fim }), pagina("conc_dias", "*", "data", (q) => q.gte("data", addDia(ini, -60)).lte("data", fim))]);
+    if (error) throw new Error(/conc_painel/.test(error.message) ? "O painel precisa do SQL 58 rodado no Supabase." : error.message);
+    const R = new Map(r.map((x) => [x.conta + String(x.data).slice(0, 10), x])), D = new Map(dias.map((x) => [x.conta + x.data, x]));
+    PAINEL = { R, D, dias };
+    const contas = CONTAS.filter((c) => c.banco === banco && (!unid || c.empresa === unid));
     const sit = (c, d) => {
-      const f = D.get(c + d), x = R.get(c + d), tem = x && (x.banco_n || x.volpe_n);
-      if (f) return f.status === "ok" ? ["ok", "✓", "Conciliado"] : ["div", "!", "Divergência justificada: " + (f.justificativa || "")];
+      const f = D.get(c + d), x = R.get(c + d), mov = x && (x.volpe_n || x.extrato_n || x.pix_n);
+      if (f) return f.status === "ok" ? ["ok", "✓", "Conciliado" + (f.direto ? " (OK direto)" : "")] : ["div", "!", `Divergência justificada (${brl(+f.diferenca || 0)}): ${f.motivo || ""} – ${f.obs || ""}`];
       if (d > hoje) return ["fut", "", "Futuro"];
-      if (!tem) return ["sem", "·", "Sem movimento"];
-      if (!x.banco_n) return ["pend", "⏱", `Falta importar o extrato do banco (${x.volpe_n} lançamento(s) no Volpe)`];
-      return ["pend", "⏱", `Pendente: banco ${x.banco_lig}/${x.banco_n} ligados · Volpe ${x.volpe_lig}/${x.volpe_n}`];
+      if (!mov && fimDeSemana(d)) return ["sem", "·", "Sem movimento"];
+      return ["pend", "⏱", "Pendente" + (x?.saldo_banco != null && x?.saldo_sistema != null ? ` · extrato ${brl(+x.saldo_banco)} × sistema ${brl(+x.saldo_sistema)}` : "")];
     };
-    const cards = CONTAS.map((c) => {
-      const pend = Array.from({ length: nd }, (_, i) => `${mes}-${String(i + 1).padStart(2, "0")}`).filter((d) => sit(c.codigo, d)[0] === "pend").length;
-      let ate = null; for (let i = 1; i <= nd; i++) { const d = `${mes}-${String(i).padStart(2, "0")}`, s = sit(c.codigo, d)[0]; if (s === "ok" || s === "div" || s === "sem") { if (s !== "sem") ate = d; } else break; }
-      return `<div class="card kpi"><div class="mute">${esc(nomeConta(c.codigo))}</div><div class="num" style="color:var(${pend ? "--hot" : "--ok"})">${pend ? `Faltam ${pend} dia${pend > 1 ? "s" : ""}` : "Em dia"}</div><div class="mute">${ate ? "fechado até " + dmy(ate) : "nenhum dia fechado no mês"}</div></div>`;
-    });
-    $("cKpis").innerHTML = cards.join("");
-    const cab = Array.from({ length: nd }, (_, i) => { const d = `${mes}-${String(i + 1).padStart(2, "0")}`; return `<th class="${d === hoje ? "chj" : ""}">${i + 1}</th>`; }).join("");
-    const lin = CONTAS.map((c) => `<tr><td><b>${esc(UN[c.empresa] || c.empresa)}</b> <span class="mute">${esc(c.codigo)}</span></td>${Array.from({ length: nd }, (_, i) => {
-      const d = `${mes}-${String(i + 1).padStart(2, "0")}`, [k, t, tit] = sit(c.codigo, d);
-      return `<td class="${d === hoje ? "chj" : ""}"><button type="button" class="ccel c-${k}" data-c="${c.codigo}" data-d="${d}" title="${esc(dmy(d) + " · " + tit)}" aria-label="${esc(dmy(d) + " " + tit)}">${t}</button></td>`;
+    const diasMes = Array.from({ length: nd }, (_, i) => `${mes}-${String(i + 1).padStart(2, "0")}`);
+    const precisa = (c) => diasMes.filter((d) => d <= ate && sit(c, d)[0] !== "sem");
+    const falta = (c) => precisa(c).filter((d) => sit(c, d)[0] === "pend");
+    const okN = contas.filter((c) => !falta(c.codigo).length).length;
+    const nPrec = contas.length ? precisa(contas[0].codigo).length : 0;
+    const prog = `<div class="card kpi cprog"><div class="mute">Progresso do fechamento</div><div class="num" style="color:var(--navy)">${okN} de ${contas.length} conta${contas.length === 1 ? "" : "s"}</div><div class="mute">100% conciliadas até ${dmy(ate)}</div><div class="cbar"><span style="width:${contas.length ? (okN / contas.length) * 100 : 0}%"></span></div><div class="mute">${nPrec} dias precisam de OK no mês</div></div>`;
+    $("cKpis").className = "kpis ckp" + Math.min(5, contas.length + 1);
+    $("cKpis").innerHTML = prog + contas.map((c) => {
+      const p = precisa(c.codigo).length, f = falta(c.codigo).length, cor = !f ? "--ok" : f <= 2 ? "--warn" : "--hot";
+      return `<div class="card kpi"><div class="mute">${esc(UN[c.empresa] || c.empresa)} · ${esc(c.codigo)}</div><div class="num" style="color:var(${cor})">${f ? `Faltam ${f} dia${f > 1 ? "s" : ""}` : "Em dia"}</div><div class="mute">${f ? "para conciliar" : "tudo conciliado"}</div><div class="cbar"><span style="width:${p ? ((p - f) / p) * 100 : 100}%;background:var(${cor})"></span></div></div>`;
+    }).join("");
+    const cab = diasMes.map((d) => `<th class="${d === hoje ? "chj" : ""}">${+d.slice(8)}${d === hoje ? "<br><small>Hoje</small>" : ""}</th>`).join("");
+    const lin = contas.map((c) => `<tr><td><b>${esc(UN[c.empresa] || c.empresa)}</b> <span class="mute">${esc(c.codigo)}</span></td>${diasMes.map((d) => {
+      const [k, t, tit] = sit(c.codigo, d);
+      return `<td class="${d === hoje ? "chj" : ""}"><button type="button" class="ccel c-${k}" data-c="${c.codigo}" data-d="${d}" title="${esc(dmy(d) + " · " + tit)}" aria-label="${esc(dmy(d) + " " + tit)}" ${d > hoje ? "disabled" : ""}>${t}</button></td>`;
     }).join("")}</tr>`).join("");
-    $("cCorpo").innerHTML = `<div class="card"><div class="top" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><h2>${MESES[m - 1]} de ${y}</h2>
-      <div class="mute"><span class="ccel c-ok">✓</span> Conciliado · <span class="ccel c-div">!</span> Divergência justificada · <span class="ccel c-pend">⏱</span> Pendente · <span class="ccel c-sem">·</span> Sem movimento</div></div>
-      <div class="scroll"><table class="nosort ccal"><thead><tr><th>Conta</th>${cab}</tr></thead><tbody>${lin}</tbody></table></div>
-      <p class="mute">Clique num dia para abrir os recebimentos. "Pendente" = há Pix no banco ou entradas no Volpe ainda sem fechar o dia.</p></div>`;
-    $("cCorpo").querySelector("table").onclick = (e) => { const b = e.target.closest("button[data-d]"); if (b) { conta = b.dataset.c; dia = b.dataset.d; aba = "dia"; mudar(); } };
+    // resumo dos saldos: última conferência de cada conta
+    const ultima = (c) => dias.filter((x) => x.conta === c).sort((a, b) => b.data.localeCompare(a.data))[0];
+    const fechadoAte = (c) => ultima(c)?.data || null;
+    const res = contas.map((c) => {
+      const u = ultima(c.codigo), dv = diasMes.filter((d) => D.get(c.codigo + d)?.status === "divergencia"), fa = fechadoAte(c.codigo), dif = u ? +u.diferenca || 0 : 0;
+      return `<tr><td class="cnome"><b>${esc(UN[c.empresa] || c.empresa)}</b> <span class="tag">${esc(c.codigo)}</span>
+          ${u?.status === "divergencia" ? `<div class="cav">${esc(u.motivo || "")}</div><div class="mute">${dmy(u.data)}: ${esc(u.obs || "")}</div>` : ""}
+          ${dv.length ? `<div class="cav">Divergência nos dias: ${dv.map((d) => `<button type="button" class="clink" data-c="${c.codigo}" data-d="${d}">${d.slice(8)}/${d.slice(5, 7)}</button>`).join(" ")}</div>` : ""}</td>
+        <td>${u?.saldo_banco != null ? brl(+u.saldo_banco) : "–"}</td><td>${u?.saldo_sistema != null ? brl(+u.saldo_sistema) : "–"}</td>
+        <td>${u ? `<b style="color:var(${Math.abs(dif) < 0.005 ? "--ok" : "--warn"})">${brl(dif)}</b><br><span class="tag ${u.status === "ok" ? "ok" : "warn"}">${u.status === "ok" ? "Batido / conciliado" : "Com divergência · justificada"}</span>` : "–"}</td>
+        <td>${fa ? dmy(fa) : "–"}</td><td>${u ? `${when(u.em)}<br><span class="mute">${esc(NOMES.get(u.por) || "–")}</span>` : "–"}</td>
+        <td>${edita(c.codigo) ? `<button type="button" data-conf="${c.codigo}">Conferir</button>` : ""}</td></tr>`;
+    }).join("");
+    $("cCorpo").innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center"><h2>${MESES[m - 1][0].toUpperCase() + MESES[m - 1].slice(1)} ${y}</h2>
+      <div class="mute"><span class="ccel c-ok">✓</span> OK · <span class="ccel c-div">!</span> Divergência · <span class="ccel c-pend">⏱</span> Pendente · <span class="ccel c-sem">·</span> Sem movimento</div></div>
+      <div class="scroll"><table class="nosort ccal"><thead><tr><th>Unidade</th>${cab}</tr></thead><tbody>${lin || `<tr><td class="mute" colspan="${nd + 1}">Nenhuma conta deste banco/unidade.</td></tr>`}</tbody></table></div>
+      <p class="mute">Clique no dia para a conferência: o dia fica OK quando o saldo do extrato bate com o saldo do sistema. Fim de semana sem movimento não precisa de OK.</p></div>
+    <div class="card" style="margin-top:14px"><h2>Resumo do fechamento de saldos (${esc(banco)} × sistema)</h2>
+      <div class="scroll"><table><thead><tr><th>Unidade</th><th>Saldo banco</th><th>Saldo sistema</th><th>Diferença</th><th>Fechado até</th><th>Última atualização</th><th>Conferência</th></tr></thead><tbody>${res}</tbody></table></div></div>`;
+    $("cCorpo").onclick = (e) => {
+      const b = e.target.closest("button[data-d]"); if (b) return abrirConferencia(b.dataset.c, b.dataset.d);
+      const c = e.target.closest("button[data-conf]"); if (c) { const p = falta(c.dataset.conf)[0] || ate; abrirConferencia(c.dataset.conf, p); }
+    };
   }
 
-  /* ---------- Recebimentos do dia ---------- */
+  /* ---------- Conferência diária (saldo do extrato × saldo do sistema) ---------- */
+  async function abrirConferencia(cc, d) {
+    const [{ data: atual }, { data: ant }, { data: sv }, { data: sbk }] = await Promise.all([
+      sb.from("conc_dias").select("*").eq("conta", cc).eq("data", d).maybeSingle(),
+      sb.from("conc_dias").select("data,saldo_banco").eq("conta", cc).lt("data", d).not("saldo_banco", "is", null).order("data", { ascending: false }).limit(1).maybeSingle(),
+      sb.from("conc_volpe_saldo").select("saldo").eq("conta", cc).eq("data", d).maybeSingle(),
+      sb.from("conc_banco_saldo").select("saldo").eq("conta", cc).eq("data", d).maybeSingle(),
+    ]);
+    const pode = edita(cc), m = $("cMod"), c = $("cModC");
+    const vb = atual?.saldo_banco ?? sbk?.saldo ?? null, vs = atual?.saldo_sistema ?? sv?.saldo ?? null;
+    const num = (v) => (v == null ? "" : fmt(+v));
+    c.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><div><h2 id="cModT">Conferência diária · ${dmy(d)} · ${esc(UN[ct(cc).empresa] || "")}</h2><div class="mute">${esc(ct(cc).banco)} ${esc(cc)} vs. Sistema</div></div><button type="button" id="mX" aria-label="Fechar">✕</button></div>
+      ${pode ? `<div class="bar"><button type="button" id="mAnt" ${ant ? "" : "disabled"} title="${ant ? "Saldo do extrato em " + dmy(ant.data) : "Sem conferência anterior"}">Copiar saldo do dia anterior</button></div>` : ""}
+      <div class="bar" style="align-items:flex-end">
+        <label style="flex:1">Saldo do extrato no dia (R$)<input id="mB" inputmode="decimal" value="${num(vb)}" ${pode ? "" : "disabled"}></label>
+        <label style="flex:1">Saldo do sistema no dia (R$)<input id="mS" inputmode="decimal" value="${num(vs)}" ${pode ? "" : "disabled"}></label></div>
+      <div class="mute" style="font-size:12px">${sbk ? "Extrato: saldo do arquivo importado. " : "Extrato: digite (ou importe o extrato na aba Extratos). "}${sv ? "Sistema: saldo do Volpe na sincronização." : "Sistema: sem saldo do Volpe para este dia — digite."}</div>
+      <div id="mSt" class="cstat"></div>
+      <div id="mDiv" hidden><label>Motivo da divergência *<select id="mMot"><option value="">Escolha…</option>${MOTIVOS.map((x) => `<option ${atual?.motivo === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label>Observação rápida *<textarea id="mObs" rows="3" ${pode ? "" : "disabled"}>${esc(atual?.obs || "")}</textarea></label></div>
+      ${atual ? `<div class="mute">Última conferência: ${when(atual.em)} · ${esc(NOMES.get(atual.por) || "–")}${atual.direto ? " · marcado como OK direto" : ""}</div>` : ""}
+      <div class="msg" id="mMsg"></div>
+      <div class="bar" style="justify-content:space-between">
+        <span>${pode ? '<button type="button" id="mDir" title="Sem movimento ou já conferido por fora: marca OK sem comparar saldos">✓ Marcar dia como OK direto</button>' : ""}${pode && atual ? ' <button type="button" id="mDes">Desmarcar dia</button>' : ""}</span>
+        <span><button type="button" id="mAbr">Ver lançamentos do dia</button> <button type="button" id="mCan">Cancelar</button> ${pode ? '<button type="button" class="pri" id="mOk">Salvar</button>' : ""}</span></div>`;
+    m.hidden = false;
+    const st = () => {
+      const b = numIn($("mB").value), s = numIn($("mS").value);
+      if (b == null || s == null) { $("mSt").className = "cstat"; $("mSt").textContent = "Informe os dois saldos."; $("mDiv").hidden = true; return; }
+      const dif = Math.round((b - s) * 100) / 100;
+      $("mSt").className = "cstat " + (Math.abs(dif) < 0.005 ? "ok" : "div");
+      $("mSt").textContent = Math.abs(dif) < 0.005 ? "✓ OK / Conciliado · R$ 0,00" : `Com divergência · ${brl(dif)} (extrato − sistema)`;
+      $("mDiv").hidden = Math.abs(dif) < 0.005;
+    };
+    st(); $("mB").oninput = st; $("mS").oninput = st;
+    const fechar = () => { m.hidden = true; };
+    $("mX").onclick = fechar; $("mCan").onclick = fechar; m.onclick = (e) => { if (e.target === m) fechar(); };
+    $("mAbr").onclick = () => { fechar(); conta = cc; dia = d; aba = "ext"; mudar(); };
+    if ($("mAnt")) $("mAnt").onclick = () => { $("mB").value = fmt(+ant.saldo_banco); st(); };
+    const salvar = async (direto) => {
+      const { data, error } = await sb.rpc("conc_conferir_dia", { p_conta: cc, p_data: d, p_saldo_banco: numIn($("mB").value), p_saldo_sistema: numIn($("mS").value), p_motivo: $("mMot").value, p_obs: $("mObs").value, p_direto: direto });
+      if (error) { $("mMsg").className = "msg err"; $("mMsg").textContent = error.message; return; }
+      fechar(); if (aba === "painel") telaPainel(); else mudar();
+    };
+    if ($("mOk")) $("mOk").onclick = () => salvar(false);
+    if ($("mDir")) $("mDir").onclick = () => salvar(true);
+    if ($("mDes")) $("mDes").onclick = async () => { if (!confirm("Desmarcar a conferência deste dia?")) return; const { error } = await sb.rpc("conc_reabrir_dia", { p_conta: cc, p_data: d }); if (error) return alert(error.message); fechar(); mudar(); };
+  }
+  const linhaConf = () => CONF ? `<div class="cfech ${CONF.status === "ok" ? "ok" : "div"}"><b>${CONF.status === "ok" ? "✓ Dia conciliado pelo saldo" : "! Dia com divergência justificada"}</b>${CONF.saldo_banco != null ? ` · extrato ${brl(+CONF.saldo_banco)} × sistema ${brl(+CONF.saldo_sistema)}` : ""}${CONF.motivo ? ` · ${esc(CONF.motivo)}` : ""}${CONF.obs ? ` · <i>${esc(CONF.obs)}</i>` : ""} · ${esc(NOMES.get(CONF.por) || "–")} ${when(CONF.em)} <button type="button" id="cConfAbr">Conferência</button></div>`
+    : `<div class="cfech pend">Saldo do dia ainda não conferido. ${edita() ? '<button type="button" id="cConfAbr">Conferir saldo do dia</button>' : ""}</div>`;
+
+  /* ---------- Recebimentos (Pix) ---------- */
+  async function carregarDia() {
+    const [b, v, vo, l, f, s] = await Promise.all([
+      pagina("conc_banco", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
+      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("data", dia).eq("movto", "C")),
+      pagina("conc_volpe", "id,conta,data,valor,cliente,cliente_nome,razao,cnpj,documento", "id", (q) => q.eq("movto", "C").gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5)).in("conta", CONTAS.map((c) => c.codigo))),
+      pagina("conc_vinculos", "*", "id", (q) => q.in("conta", CONTAS.map((c) => c.codigo)).gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5))),
+      sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
+      sb.from("conc_volpe_saldo").select("saldo,sincronizado_em").eq("conta", conta).eq("data", dia).maybeSingle(),
+    ]);
+    B = b; V = v.filter((x) => !FORA_PIX.includes(x.documento)); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
+    const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
+    VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !FORA_PIX.includes(x.documento));
+  }
   function estado() {
     const ligB = new Map(), ligV = new Map();
     for (const l of LIG) { for (const i of l.banco_ids) ligB.set(i, l); for (const i of l.volpe_ids) ligV.set(i, l); }
@@ -140,70 +233,92 @@ export async function telaConciliacao(main) {
   }
   function telaDia() {
     if (!conta) { $("cCorpo").innerHTML = '<div class="card mute">Nenhuma conta liberada para você na conciliação.</div>'; return; }
-    const E = estado(), ED = edita() && !FECH;
+    const E = estado(), ED = edita();
     const docs = [...new Set(V.map((v) => v.documento || "–"))].sort();
-    if (docSel === null) { let s = null; try { s = JSON.parse(localStorage.getItem("conc_docs") || "null"); } catch {} docSel = new Set(s && s.length ? s : docs.includes("PI") ? ["PI"] : docs); }
-    const Vf = V.filter((v) => docSel.has(v.documento || "–") || E.ligV.has(v.id));
+    if (docSel === null) { try { docSel = new Set(JSON.parse(localStorage.getItem("conc_docs_fora") || "[]")); } catch { docSel = new Set(); } }   // tipos desmarcados
+    const Vf = V.filter((v) => !docSel.has(v.documento || "–") || E.ligV.has(v.id));
+    // nomes para a busca: óticas do pagador (mapeamento) e pagadores da ótica
+    const cliNome = new Map(); for (const p of PAG) if (p.cliente_nome) cliNome.set(p.cliente, p.cliente_nome); for (const v of V.concat(VO)) if (v.cliente_nome) cliNome.set(v.cliente, v.cliente_nome);
+    const pagDe = new Map(); for (const p of PAG) pagDe.set(p.cliente, (pagDe.get(p.cliente) || "") + " " + p.nome_norm);
+    const otDe = (b) => [...candidatos(b, IDX, []).keys()].map((c) => cliNome.get(c) || "").join(" ");
     const bt = B.reduce((s, b) => s + +b.valor, 0), vt = Vf.reduce((s, v) => s + +v.valor, 0);
-    const soV = Vf.filter((v) => !E.ligV.has(v.id) && !E.sugV.has(v.id)).reduce((s, v) => s + +v.valor, 0);
-    const soB = B.filter((b) => !E.ligB.has(b.id) && !E.sugB.has(b.id)).reduce((s, b) => s + +b.valor, 0);
-    const k = (t, v, s, cor = "") => `<div class="card kpi"><div class="mute">${t}</div><div class="num" ${cor ? `style="color:var(${cor})"` : ""}>${v}</div><div class="mute">${s}</div></div>`;
-    $("cKpis").innerHTML = k("Banco (Pix)", brl(bt), `${B.length} recebimento(s) importado(s)`) + k("Sistema (Volpe)", brl(vt), `${Vf.length} entrada(s)${SALDO ? " · saldo Volpe " + brl(+SALDO.saldo) : ""}`)
-      + k("Diferença", brl(bt - vt), Math.abs(bt - vt) < 0.005 ? "banco e sistema batem" : "banco − sistema", Math.abs(bt - vt) < 0.005 ? "--ok" : "--hot")
-      + k("Só no banco · só no Volpe", `${brl(soB)}`, `${brl(soV)} só no Volpe`, soB || soV ? "--hot" : "--ok");
+    const soloB = B.filter((b) => !E.ligB.has(b.id)), soloV = Vf.filter((v) => !E.ligV.has(v.id));
+    const ncS = soloB.reduce((s, b) => s + +b.valor, 0), ncB = soloV.reduce((s, v) => s + +v.valor, 0);
+    const k = (t, v, s, cls = "") => `<div class="card kpi ${cls}"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s}</div></div>`;
+    $("cKpis").className = "kpis ckp5";
+    $("cKpis").innerHTML = k("Saldo banco (Pix)", brl(bt), `${B.length} recebimento(s)`, "kb") + k("Saldo sistema", brl(vt), `${Vf.length} entrada(s) sem cartões e boletos`, "ks")
+      + k("Diferença", brl(bt - vt), `${brl(ncS)} não contém sistema − ${brl(ncB)} não contém banco`, Math.abs(bt - vt) < 0.005 ? "kok" : "kd")
+      + k("Não contém banco", brl(ncB), `${soloV.length} entrada(s) do Volpe sem Pix ligado`, "knb") + k("Não contém sistema", brl(ncS), `${soloB.length} Pix sem lançamento ligado`, "kns");
     const nSug = E.sug.filter((s) => s.forca === "mapa").length, nVal = E.sug.filter((s) => s.forca === "valor").length;
-    const fechado = FECH ? `<div class="cfech ${FECH.status === "ok" ? "ok" : "div"}"><b>${FECH.status === "ok" ? "✓ Dia conciliado" : "! Fechado com divergência justificada"}</b> por ${esc(NOMES.get(FECH.por) || "–")} em ${when(FECH.em)}${FECH.justificativa ? ` · <i>${esc(FECH.justificativa)}</i>` : ""} ${edita() ? '<button type="button" id="cReabrir">Reabrir dia</button>' : ""}</div>` : "";
     const q = norm(busca);
-    const okB = (b) => !q || norm(b.nome).includes(q) || dig(b.doc).includes(dig(q) || "@") || fmt(b.valor).includes(busca);
-    const okV = (v) => !q || norm(v.cliente_nome).includes(q) || norm(v.razao).includes(q) || String(v.cliente).includes(q) || norm(v.referencia).includes(q) || fmt(v.valor).includes(busca);
+    const okSit = (lig, sug) => !fSit || (fSit === "falta" ? !lig : fSit === "sug" ? !lig && sug : lig);
+    const okB = (b) => !q || norm(b.nome).includes(q) || (dig(q) && dig(b.doc).includes(dig(q))) || fmt(b.valor).includes(busca.trim()) || norm(otDe(b)).includes(q)
+      || (E.ligB.get(b.id)?.volpe_ids || []).some((i) => norm(V.find((v) => v.id === i)?.cliente_nome).includes(q));
+    const okV = (v) => !q || norm(v.cliente_nome).includes(q) || norm(v.razao).includes(q) || String(v.cliente) === busca.trim() || norm(v.referencia).includes(q) || fmt(v.valor).includes(busca.trim())
+      || (pagDe.get(v.cliente) || "").includes(q) || (E.ligV.get(v.id)?.banco_ids || []).some((i) => norm(B.find((b) => b.id === i)?.nome).includes(q));
     const situ = (lig, sug) => lig ? `<button type="button" class="tag ok" data-desf="${lig.id}" title="${lig.tipo === "auto" ? "Ligado pela sugestão" : "Ligado à mão"}${lig.obs ? " · " + esc(lig.obs) : ""}${ED ? " · clique para desfazer" : ""}" ${ED ? "" : "disabled"}>OK</button>`
-      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${sug.forca === "mapa" ? "Sugerido" : "Confira"}</span>` : '<span class="mute">—</span>';
+      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${sug.forca === "mapa" ? "Sugerido" : "Confira"}</span>` : '<span class="tag hot">Falta</span>';
     const grupo = (lig, sug) => (lig ? "l" + lig.id : sug ? "s" + sug.i : "");
     const ordem = (lig, sug) => (lig ? 2 : sug ? 1 : 0); // pendentes no alto
-    const linB = B.filter(okB).sort((a, b) => ordem(E.ligB.get(a.id), E.sugB.get(a.id)) - ordem(E.ligB.get(b.id), E.sugB.get(b.id)) || (a.hora || "").localeCompare(b.hora || "")).map((b) => {
-      const lig = E.ligB.get(b.id), sug = E.sugB.get(b.id), av = !lig && !sug ? E.avisos.get(b.id) : null;
+    const linB = B.filter((b) => okB(b) && okSit(E.ligB.get(b.id), E.sugB.get(b.id))).sort((a, b) => ordem(E.ligB.get(a.id), E.sugB.get(a.id)) - ordem(E.ligB.get(b.id), E.sugB.get(b.id)) || (a.hora || "").localeCompare(b.hora || "")).map((b) => {
+      const lig = E.ligB.get(b.id), sug = E.sugB.get(b.id), av = !lig && !sug ? E.avisos.get(b.id) : null, ot = otDe(b);
       return `<tr data-g="${grupo(lig, sug)}" class="${lig ? "clig" : ""}"><td>${ED && !lig ? `<input type="checkbox" data-sb="${b.id}" ${selB.has(b.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
-        <td class="cnome"><div>${esc(b.nome)}</div><div class="mute">${esc(b.tipo || "")} ${esc(b.hora || "")}${b.doc ? " · " + esc(fmtDoc(b.doc)) : ""}</div>${av ? `<div class="cav">${esc(av)}</div>` : ""}</td>
+        <td class="cnome"><div>${esc(b.nome)}</div><div class="mute">${esc(b.tipo || "")} ${esc(b.hora || "")}${b.doc ? " · " + esc(fmtDoc(b.doc)) : ""}${ot.trim() ? " · ótica: " + esc(ot.trim().slice(0, 80)) : ""}</div>${av ? `<div class="cav">${esc(av)}</div>` : ""}</td>
         <td>${fmt(b.valor)}</td><td>${situ(lig, sug)}</td></tr>`;
     }).join("");
-    const linV = Vf.filter(okV).sort((a, b) => ordem(E.ligV.get(a.id), E.sugV.get(a.id)) - ordem(E.ligV.get(b.id), E.sugV.get(b.id)) || (a.cliente_nome || "").localeCompare(b.cliente_nome || "")).map((v) => {
+    const linV = Vf.filter((v) => okV(v) && okSit(E.ligV.get(v.id), E.sugV.get(v.id))).sort((a, b) => ordem(E.ligV.get(a.id), E.sugV.get(a.id)) - ordem(E.ligV.get(b.id), E.sugV.get(b.id)) || (a.cliente_nome || "").localeCompare(b.cliente_nome || "")).map((v) => {
       const lig = E.ligV.get(v.id), sug = E.sugV.get(v.id);
       return `<tr data-g="${grupo(lig, sug)}" class="${lig ? "clig" : ""}"><td>${ED && !lig ? `<input type="checkbox" data-sv="${v.id}" ${selV.has(v.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
         <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div></td>
         <td>${fmt(v.valor)}</td><td>${situ(lig, sug)}</td></tr>`;
     }).join("");
-    $("cCorpo").innerHTML = `${fechado}
+    const cntSit = (f) => B.filter((b) => (f === "falta" ? !E.ligB.has(b.id) : f === "sug" ? !E.ligB.has(b.id) && E.sugB.has(b.id) : E.ligB.has(b.id))).length;
+    $("cCorpo").innerHTML = `${linhaConf()}
 <div class="card">
   <div class="bar" style="margin-top:0">
-    ${edita() ? '<button type="button" class="pri" id="cImp">Importar extrato do Itaú</button>' : ""}
+    ${ED ? '<button type="button" class="pri" id="cImp">Importar Pix do Itaú (Excel)</button><button type="button" id="cCola">Colar Pix</button>' : ""}
     ${ED ? `<button type="button" id="cConc" ${nSug || nVal ? "" : "disabled"}>Conciliar sugeridos (${nSug})</button>` : ""}
     ${ED && nVal ? `<label class="mute" title="Mesmo valor dos dois lados, mas o pagador não está mapeado"><input type="checkbox" id="cIncVal"> incluir ${nVal} "Confira"</label>` : ""}
-    ${ED ? '<button type="button" id="cLigar">Ligar selecionados</button>' : ""}
-    ${ED ? '<button type="button" id="cFechar">Fechar o dia</button>' : ""}
-    <input type="search" id="cBusca" placeholder="Buscar nome, CPF/CNPJ, valor" value="${esc(busca)}" style="flex:1;min-width:180px">
     ${podeExportar() ? '<button type="button" id="cExp" data-exp>Exportar</button>' : ""}
   </div>
-  <div class="chips" id="cDocs" title="Tipos de documento do Volpe que entram no lado Sistema">${docs.map((d) => `<button type="button" data-doc="${esc(d)}" aria-pressed="${docSel.has(d)}">${esc(d)} <span class="cnt">${V.filter((v) => (v.documento || "–") === d).length}</span></button>`).join("")}</div>
-  <div class="msg" id="cMsg">${!B.length ? "Nenhum Pix do banco importado para este dia. Baixe no Itaú o Excel do “extrato a receber” e clique em Importar." : ""}${!V.length ? " Nenhuma entrada no Volpe nesta conta e dia (ou a sincronização ainda não trouxe — use ↻ Atualizar agora)." : ""}</div>
+  <div class="bar">
+    <input type="search" id="cBusca" placeholder="Buscar cliente, ótica, pagador, CPF/CNPJ ou valor" value="${esc(busca)}" style="flex:1;min-width:240px">
+    <label class="mute">Situação <select id="cSit"><option value="">Todas</option><option value="falta" ${fSit === "falta" ? "selected" : ""}>Faltam conciliar (${cntSit("falta")})</option><option value="sug" ${fSit === "sug" ? "selected" : ""}>Sugeridos (${cntSit("sug")})</option><option value="ok" ${fSit === "ok" ? "selected" : ""}>Conciliados (${cntSit("ok")})</option></select></label>
+  </div>
+  ${docs.length > 1 ? `<div class="chips" id="cDocs" title="Tipos de documento do Volpe no lado Sistema (cartões e boletos ficam fora)">${docs.map((d) => `<button type="button" data-doc="${esc(d)}" aria-pressed="${!docSel.has(d)}">${esc(d)} <span class="cnt">${V.filter((v) => (v.documento || "–") === d).length}</span></button>`).join("")}</div>` : ""}
+  <div class="msg" id="cMsg">${!B.length ? "Nenhum Pix do banco para este dia. Baixe no Itaú o Excel do “extrato a receber” e clique em Importar (ou cole)." : ""}${!V.length ? " Nenhuma entrada no Volpe nesta conta e dia (ou a sincronização ainda não trouxe — use ↻ Atualizar agora)." : ""}</div>
+  <div class="csel" id="cSel" hidden></div>
   <div class="csplit">
     <div><h3 class="cbco">BANCO · ${B.length}</h3><div class="scroll"><table id="cTabB"><thead><tr><th></th><th>Pagador</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${linB || '<tr><td colspan="4" class="mute">—</td></tr>'}</tbody></table></div></div>
     <div><h3 class="csis">SISTEMA · ${Vf.length}</h3><div class="scroll"><table id="cTabV"><thead><tr><th></th><th>Cliente (Volpe)</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${linV || '<tr><td colspan="4" class="mute">—</td></tr>'}</tbody></table></div></div>
   </div>
-  <div class="mute" style="margin-top:8px">Selecionado: banco <b id="cSelB">R$ 0,00</b> · sistema <b id="cSelV">R$ 0,00</b></div>
 </div>`;
     ligarDia(E);
   }
-  const fmtDoc = (d) => (d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d);
   function somaSel() {
-    $("cSelB").textContent = brl(B.filter((b) => selB.has(b.id)).reduce((s, b) => s + +b.valor, 0));
-    $("cSelV").textContent = brl(V.filter((v) => selV.has(v.id)).reduce((s, v) => s + +v.valor, 0));
+    const bs = B.filter((b) => selB.has(b.id)), vs = V.filter((v) => selV.has(v.id));
+    const tb = bs.reduce((s, b) => s + +b.valor, 0), tv = vs.reduce((s, v) => s + +v.valor, 0), d = Math.round((tb - tv) * 100) / 100;
+    const el = $("cSel"); el.hidden = !bs.length && !vs.length;
+    el.innerHTML = `<span>Banco (${bs.length}): <b>${brl(tb)}</b></span><span>Sistema (${vs.length}): <b>${brl(tv)}</b></span>
+      <span>Diferença: <b style="color:var(${Math.abs(d) < 0.005 ? "--ok" : "--hot"})">${brl(d)}</b> ${sinal(d) ? `<span class="tag ${d > 0 ? "ok" : "hot"}">${sinal(d)}</span>` : '<span class="tag ok">Bate</span>'}</span>
+      ${edita() ? '<button type="button" class="pri" id="cLigar">Ligar selecionados</button>' : ""}<button type="button" id="cLimpa">Limpar seleção</button>`;
+    if ($("cLimpa")) $("cLimpa").onclick = () => { selB.clear(); selV.clear(); telaDia(); };
+    if ($("cLigar")) $("cLigar").onclick = ligarSel;
+  }
+  const msgDia = (t, err) => { const m = $("cMsg"); if (!m) return alert(t); m.className = "msg" + (err ? " err" : ""); m.textContent = t; };
+  async function ligarSel() {
+    const sb_ = B.filter((b) => selB.has(b.id)).reduce((s, b) => s + cent(b.valor), 0), sv = V.filter((v) => selV.has(v.id)).reduce((s, v) => s + cent(v.valor), 0);
+    let obs = null;
+    if (sb_ !== sv || !selB.size || !selV.size) { obs = prompt(`Os valores não batem (banco ${brl(sb_ / 100)} × sistema ${brl(sv / 100)}). Escreva o motivo para ligar assim mesmo:`); if (!obs) return; }
+    await salvarLigacoes([{ b: [...selB], v: [...selV], tipo: "manual", obs }]);
   }
   function ligarDia(E) {
-    const msg = (t, err) => { $("cMsg").className = "msg" + (err ? " err" : ""); $("cMsg").textContent = t; };
     if ($("cImp")) $("cImp").onclick = () => $("cArq").click();
-    if ($("cReabrir")) $("cReabrir").onclick = async () => { if (!confirm("Reabrir este dia? As ligações ficam como estão.")) return; const { error } = await sb.rpc("conc_reabrir_dia", { p_conta: conta, p_data: dia }); if (error) return alert(error.message); mudar(); };
+    if ($("cCola")) $("cCola").onclick = colarPix;
+    if ($("cConfAbr")) $("cConfAbr").onclick = () => abrirConferencia(conta, dia);
     $("cBusca").oninput = (e) => { busca = e.target.value; const p = e.target.selectionStart; telaDia(); const i = $("cBusca"); i.focus(); i.setSelectionRange(p, p); };
-    $("cDocs").onclick = (e) => { const b = e.target.closest("button[data-doc]"); if (!b) return; const d = b.dataset.doc; docSel.has(d) ? docSel.delete(d) : docSel.add(d); try { localStorage.setItem("conc_docs", JSON.stringify([...docSel])); } catch {} telaDia(); };
+    $("cSit").onchange = (e) => { fSit = e.target.value; telaDia(); };
+    if ($("cDocs")) $("cDocs").onclick = (e) => { const b = e.target.closest("button[data-doc]"); if (!b) return; const d = b.dataset.doc; docSel.has(d) ? docSel.delete(d) : docSel.add(d); try { localStorage.setItem("conc_docs_fora", JSON.stringify([...docSel])); } catch {} telaDia(); };
     for (const t of [$("cTabB"), $("cTabV")]) {
       t.onchange = (e) => { const c = e.target; if (c.dataset.sb) c.checked ? selB.add(+c.dataset.sb) : selB.delete(+c.dataset.sb); if (c.dataset.sv) c.checked ? selV.add(+c.dataset.sv) : selV.delete(+c.dataset.sv); somaSel(); };
       t.onmouseover = (e) => { const g = e.target.closest("tr")?.dataset.g; for (const r of document.querySelectorAll("tr.chov")) r.classList.remove("chov"); if (g) for (const r of document.querySelectorAll(`tr[data-g="${g}"]`)) r.classList.add("chov"); };
@@ -217,30 +332,11 @@ export async function telaConciliacao(main) {
     somaSel();
     if ($("cConc")) $("cConc").onclick = async () => {
       const inc = $("cIncVal")?.checked, gs = E.sug.filter((s) => s.forca === "mapa" || inc);
-      if (!gs.length) return msg('Só há sugestões "Confira" (mesmo valor, pagador sem mapeamento). Confira e marque "incluir" para salvá-las.', true);
-      await salvarLigacoes(gs.map((s) => ({ b: s.b, v: s.v, tipo: "auto", obs: s.motivo })), msg);
-    };
-    if ($("cLigar")) $("cLigar").onclick = async () => {
-      if (!selB.size && !selV.size) return msg("Marque as linhas do banco e do sistema que se correspondem.", true);
-      const sb_ = B.filter((b) => selB.has(b.id)).reduce((s, b) => s + cent(b.valor), 0), sv = V.filter((v) => selV.has(v.id)).reduce((s, v) => s + cent(v.valor), 0);
-      let obs = null;
-      if (sb_ !== sv || !selB.size || !selV.size) {
-        obs = prompt(`Os valores não batem (banco ${brl(sb_ / 100)} × sistema ${brl(sv / 100)}). Escreva o motivo para ligar assim mesmo:`);
-        if (!obs) return;
-      }
-      await salvarLigacoes([{ b: [...selB], v: [...selV], tipo: "manual", obs }], msg);
-    };
-    if ($("cFechar")) $("cFechar").onclick = async () => {
-      let { data, error } = await sb.rpc("conc_fechar_dia", { p_conta: conta, p_data: dia, p_justificativa: null });
-      if (error && /justificativa/i.test(error.message)) {
-        const j = prompt(error.message + "\n\nJustificativa:"); if (!j) return;
-        ({ data, error } = await sb.rpc("conc_fechar_dia", { p_conta: conta, p_data: dia, p_justificativa: j }));
-      }
-      if (error) return msg(error.message, true);
-      await carregarDia(); telaDia(); msg(data === "ok" ? "Dia conciliado." : "Dia fechado com divergência justificada.");
+      if (!gs.length) return msgDia('Só há sugestões "Confira" (mesmo valor, pagador sem mapeamento). Confira e marque "incluir" para salvá-las.', true);
+      await salvarLigacoes(gs.map((s) => ({ b: s.b, v: s.v, tipo: "auto", obs: s.motivo })));
     };
     if ($("cExp")) $("cExp").onclick = () => {
-      const E2 = estado(), st = (l, s) => (l ? "OK" : s ? (s.forca === "mapa" ? "Sugerido" : "Confira") : "");
+      const E2 = estado(), st = (l, s) => (l ? "OK" : s ? (s.forca === "mapa" ? "Sugerido" : "Confira") : "Falta");
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(B.map((b) => ({ Data: dmy(b.data), Hora: b.hora, Tipo: b.tipo, Pagador: b.nome, "CPF/CNPJ": b.doc, Valor: +b.valor, Situação: st(E2.ligB.get(b.id), E2.sugB.get(b.id)), Aviso: E2.avisos.get(b.id) || "", Identificador: b.e2e }))), "Banco");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(V.map((v) => ({ Data: dmy(v.data), Cliente: v.cliente, Ótica: v.cliente_nome, Razão: v.razao, Documento: v.documento, Nº: v.nrodoc, Referência: v.referencia, Valor: +v.valor, Situação: st(E2.ligV.get(v.id), E2.sugV.get(v.id)) }))), "Sistema");
@@ -248,10 +344,10 @@ export async function telaConciliacao(main) {
     };
   }
   // salva as ligações; quando 1 Pix fica ligado a lançamentos de um só cliente, aprende o pagador (se ainda não estiver mapeado)
-  async function salvarLigacoes(grupos, msg) {
+  async function salvarLigacoes(grupos) {
     if (!grupos.length) return;
     const { data, error } = await sb.rpc("conc_vincular", { p_conta: conta, p_data: dia, p_grupos: grupos });
-    if (error) return msg(error.message, true);
+    if (error) return msgDia(error.message, true);
     const novos = [];
     for (const g of grupos) {
       if (g.b.length !== 1) continue;
@@ -265,45 +361,140 @@ export async function telaConciliacao(main) {
     let aprendeu = 0;
     if (novos.length) { const r = await sb.from("conc_pagadores").insert(novos); if (!r.error) { aprendeu = novos.length; await carregarPagadores(); } }
     selB.clear(); selV.clear(); await carregarDia(); telaDia();
-    msg(`${data} ligação(ões) salva(s).${aprendeu ? ` ${aprendeu} pagador(es) novo(s) no mapeamento.` : ""}`);
+    msgDia(`${data} ligação(ões) salva(s).${aprendeu ? ` ${aprendeu} pagador(es) novo(s) no mapeamento.` : ""}`);
+  }
+  // Pix colado à mão (Nome [TAB] Valor), para bancos sem o arquivo detalhado
+  function colarPix() {
+    const c = $("cModC");
+    c.innerHTML = `<h2 id="cModT">Colar Pix · ${esc(nomeConta(conta))} · ${dmy(dia)}</h2><p class="mute">Uma linha por recebimento: <b>Nome do pagador</b> [TAB] <b>Valor</b> (copie as duas colunas do site do banco ou de uma planilha).</p>
+      <textarea id="pxT" rows="10" style="width:100%" placeholder="FRANCISCA A M 82453292315&#9;80,00"></textarea><div class="msg" id="pxM"></div>
+      <div class="bar" style="justify-content:flex-end"><button type="button" id="pxX">Cancelar</button><button type="button" class="pri" id="pxOk">Importar</button></div>`;
+    $("cMod").hidden = false; $("pxX").onclick = () => ($("cMod").hidden = true);
+    $("pxOk").onclick = async () => {
+      const cont = new Map(), lin = [];
+      for (const r of colado($("pxT").value)) {
+        const nome = (r[0] || "").trim(), v = numIn(r[r.length - 1]); if (!nome || v == null || r.length < 2) continue;
+        const k = `COLA|${conta}|${dia}|${norm(nome)}|${cent(v)}`, n = (cont.get(k) || 0) + 1; cont.set(k, n);
+        lin.push({ data: dia, tipo: "Colado", e2e: `${k}|${n}`, valor: v, recebido: v, tarifa: 0, devolvido: 0, nome });
+      }
+      if (!lin.length) { $("pxM").className = "msg err"; $("pxM").textContent = "Nenhuma linha com nome e valor."; return; }
+      const { data, error } = await sb.rpc("conc_importar", { p_conta: conta, p_arquivo: "colado", p_ini: dia, p_fim: dia, p_linhas: lin });
+      if (error) { $("pxM").className = "msg err"; $("pxM").textContent = error.message; return; }
+      $("cMod").hidden = true; await carregarDia(); telaDia(); msgDia(`${data.novas} Pix colado(s) de ${data.linhas}.`);
+    };
   }
 
-  /* ---------- importar o Excel do Itaú ---------- */
+  /* ---------- importar o Excel de Pix do Itaú ---------- */
   $("cArq").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    const out = (t, err) => { const m = $("cMsg"); if (m) { m.className = "msg" + (err ? " err" : ""); m.textContent = t; } else alert(t); };
     try {
-      out("Lendo o arquivo…");
+      msgDia("Lendo o arquivo…");
       const wb = XLSX.read(await f.arrayBuffer(), { cellDates: false });
       const x = lerExtratoItau(linhasPlanilha(XLSX, wb.Sheets[wb.SheetNames[0]]));
-      if (!x.linhas.length) return out("O arquivo não tem recebimentos.", true);
-      let c = CONTAS.find((k) => k.agencia && k.conta && k.agencia === x.agencia && k.conta === x.conta);
-      if (!c) c = await escolherConta(x);
-      if (!c) return out("Importação cancelada.");
-      if (!edita(c.codigo)) return out("Você não lança na conciliação dessa conta.", true);
+      if (!x.linhas.length) return msgDia("O arquivo não tem recebimentos.", true);
+      const c = await contaDoArquivo(x); if (!c) return msgDia("Importação cancelada.");
       const { data, error } = await sb.rpc("conc_importar", { p_conta: c.codigo, p_arquivo: f.name, p_ini: x.ini, p_fim: x.fim, p_linhas: x.linhas });
       if (error) throw error;
       conta = c.codigo; if (x.ini === x.fim) dia = x.ini; else if (dia < x.ini || dia > x.fim) dia = x.fim;
       await carregarPagadores(); aba = "dia"; await mudar();
-      out(`${nomeConta(c.codigo)}: ${data.linhas} recebimento(s) no arquivo (${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}), ${data.novas} novo(s)${data.novas < data.linhas ? `, ${data.linhas - data.novas} já estavam importados` : ""}.`);
-    } catch (err) { out(err.message || String(err), true); }
+      msgDia(`${nomeConta(c.codigo)}: ${data.linhas} recebimento(s) no arquivo (${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}), ${data.novas} novo(s)${data.novas < data.linhas ? `, ${data.linhas - data.novas} já estavam importados` : ""}.`);
+    } catch (err) { msgDia(err.message || String(err), true); }
   };
+  // conta do arquivo pela agência/conta; se não reconhecer, pergunta (admin pode guardar para as próximas)
+  async function contaDoArquivo(x) {
+    const ig = (a, b) => a && b && (a.replace(/^0+/, "") === b.replace(/^0+/, "") || a.endsWith(b) || b.endsWith(a));
+    let c = x.conta ? CONTAS.find((k) => k.conta && ig(k.conta, x.conta) && (!k.agencia || !x.agencia || ig(k.agencia, x.agencia))) : null;
+    if (!c) c = await escolherConta(x);
+    if (c && !edita(c.codigo)) { alert("Você não lança na conciliação dessa conta."); return null; }
+    return c;
+  }
   function escolherConta(x) {
     return new Promise((ok) => {
-      const pane = $("cPane"), ov = $("cOv");
-      pane.innerHTML = `<h2>De qual conta é este arquivo?</h2><p class="mute">Agência ${esc(x.agencia || "?")} · conta ${esc(x.conta || "?")} ainda não está ligada a uma conta do Volpe.</p>
-        <label>Conta no Volpe<select id="ecC">${CONTAS.filter((c) => edita(c.codigo)).map((c) => `<option value="${c.codigo}">${esc(nomeConta(c.codigo))} · ${c.codigo}${c.conta ? " (já ligada a " + c.agencia + "/" + c.conta + ")" : ""}</option>`).join("")}</select></label>
+      const c = $("cModC");
+      c.innerHTML = `<h2 id="cModT">De qual conta é este arquivo?</h2><p class="mute">${x.conta ? `Agência ${esc(x.agencia || "?")} · conta ${esc(x.conta)} ainda não está ligada a uma conta do Volpe.` : "O arquivo não diz a agência e a conta."}</p>
+        <label>Conta no Volpe<select id="ecC">${CONTAS.filter((k) => edita(k.codigo)).map((k) => `<option value="${k.codigo}" ${k.codigo === conta ? "selected" : ""}>${esc(nomeConta(k.codigo))} · ${k.codigo}${k.conta ? " (já ligada a " + k.agencia + "/" + k.conta + ")" : ""}</option>`).join("")}</select></label>
         ${ctx.perfil.admin && x.conta ? '<label><input type="checkbox" id="ecG" checked> Lembrar esta agência/conta para as próximas importações</label>' : ""}
-        <div class="bar"><button type="button" class="pri" id="ecOk">Importar nesta conta</button><button type="button" id="ecX">Cancelar</button></div>`;
-      ov.classList.add("on");
-      const fim = (v) => { ov.classList.remove("on"); ok(v); };
+        <div class="bar" style="justify-content:flex-end"><button type="button" id="ecX">Cancelar</button><button type="button" class="pri" id="ecOk">Importar nesta conta</button></div>`;
+      $("cMod").hidden = false;
+      const fim = (v) => { $("cMod").hidden = true; ok(v); };
       $("ecX").onclick = () => fim(null);
       $("ecOk").onclick = async () => {
-        const c = CONTAS.find((k) => k.codigo === $("ecC").value);
-        if ($("ecG")?.checked) { const { error } = await sb.rpc("conc_conta_banco", { p_codigo: c.codigo, p_agencia: x.agencia, p_conta: x.conta }); if (!error) { c.agencia = x.agencia; c.conta = x.conta; } }
-        fim(c);
+        const k = ct($("ecC").value);
+        if ($("ecG")?.checked) { const { error } = await sb.rpc("conc_conta_banco", { p_codigo: k.codigo, p_agencia: x.agencia || "", p_conta: x.conta }); if (!error) { k.agencia = x.agencia; k.conta = x.conta; } }
+        fim(k);
       };
     });
+  }
+
+  /* ---------- Extratos (extrato completo de qualquer banco) ---------- */
+  async function telaExt() {
+    const [ex, vo, s, sb_, f] = await Promise.all([
+      pagina("conc_extrato", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
+      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
+      sb.from("conc_volpe_saldo").select("saldo").eq("conta", conta).eq("data", dia).maybeSingle(),
+      sb.from("conc_banco_saldo").select("saldo").eq("conta", conta).eq("data", dia).maybeSingle(),
+      sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
+    ]);
+    CONF = f.data;
+    const par = casarValores(ex, vo), ED = edita();
+    const sbanco = sb_.data ? +sb_.data.saldo : null, ssis = s.data ? +s.data.saldo : null;
+    const soE = ex.filter((e) => !par.has("e" + e.id)), soV = vo.filter((v) => !par.has("v" + v.id));
+    const k = (t, v, s2, cls = "") => `<div class="card kpi ${cls}"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s2}</div></div>`;
+    const dif = sbanco != null && ssis != null ? sbanco - ssis : null;
+    $("cKpis").className = "kpis ckp5";
+    $("cKpis").innerHTML = k("Saldo do extrato", sbanco != null ? brl(sbanco) : "–", sbanco != null ? "fim do dia, do arquivo" : "importe o extrato do dia", "kb") + k("Saldo do sistema", ssis != null ? brl(ssis) : "–", "Volpe, fim do dia", "ks")
+      + k("Diferença", dif != null ? brl(dif) : "–", "extrato − sistema", dif == null ? "" : Math.abs(dif) < 0.005 ? "kok" : "kd")
+      + k("Só no extrato", brl(soE.reduce((a, e) => a + +e.valor, 0)), `${soE.length} lançamento(s) sem valor igual no Volpe`, "kns") + k("Só no sistema", brl(soV.reduce((a, v) => a + (v.movto === "D" ? -v.valor : +v.valor), 0)), `${soV.length} lançamento(s) sem valor igual no extrato`, "knb");
+    const tag = (ok) => (ok ? '<span class="tag ok">bate</span>' : '<span class="tag hot">falta</span>');
+    $("cCorpo").innerHTML = `${linhaConf()}
+<div class="card">
+  <div class="bar" style="margin-top:0">${ED ? '<button type="button" class="pri" id="eImp">Importar extrato (Excel, CSV ou OFX)</button><button type="button" id="eCola">Colar extrato</button>' : ""}
+    <span class="mute">Qualquer banco. O arquivo pode ter vários dias: cada dia guarda os lançamentos e o saldo do fim do dia. Importar de novo não duplica.</span></div>
+  <div class="msg" id="eMsg"></div>
+  <div class="csplit">
+    <div><h3 class="cbco">EXTRATO · ${ex.length}</h3><div class="scroll"><table><thead><tr><th>Histórico</th><th>Valor</th><th>Saldo</th><th></th></tr></thead><tbody>
+      ${ex.sort((a, b) => !!par.has("e" + a.id) - !!par.has("e" + b.id) || a.id - b.id).map((e) => `<tr class="${par.has("e" + e.id) ? "clig" : ""}"><td class="cnome">${esc(e.historico)}${e.documento ? `<div class="mute">doc ${esc(e.documento)}</div>` : ""}</td><td>${fmt(e.valor)}</td><td>${e.saldo != null ? fmt(e.saldo) : ""}</td><td>${tag(par.has("e" + e.id))}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem extrato importado para este dia.</td></tr>'}
+    </tbody></table></div></div>
+    <div><h3 class="csis">SISTEMA · ${vo.length}</h3><div class="scroll"><table><thead><tr><th>Lançamento (Volpe)</th><th>Valor</th><th></th></tr></thead><tbody>
+      ${vo.sort((a, b) => !!par.has("v" + a.id) - !!par.has("v" + b.id) || a.valor - b.valor).map((v) => `<tr class="${par.has("v" + v.id) ? "clig" : ""}"><td class="cnome">${esc(v.cliente_nome || v.razao || "")} <span class="mute">${v.cliente ?? ""}</span><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div></td><td>${fmt(v.movto === "D" ? -v.valor : +v.valor)}</td><td>${tag(par.has("v" + v.id))}</td></tr>`).join("") || '<tr><td colspan="3" class="mute">Sem lançamentos no Volpe nesta conta e dia.</td></tr>'}
+    </tbody></table></div></div>
+  </div>
+  <p class="mute">"bate" = há um lançamento de mesmo valor do outro lado (crédito com crédito, débito com débito). Os Pix somados do Itaú ("PIX QRS") são conferidos na aba Recebimentos (Pix).</p>
+</div>`;
+    if ($("cConfAbr")) $("cConfAbr").onclick = () => abrirConferencia(conta, dia);
+    if ($("eImp")) $("eImp").onclick = () => $("cArqExt").click();
+    if ($("eCola")) $("eCola").onclick = colarExtrato;
+  }
+  const msgExt = (t, err) => { const m = $("eMsg"); if (!m) return alert(t); m.className = "msg" + (err ? " err" : ""); m.textContent = t; };
+  async function importarExtrato(x, nomeArq) {
+    if (!x.linhas.length && !x.saldos.length) return msgExt("Não achei lançamentos no extrato.", true);
+    const c = await contaDoArquivo(x); if (!c) return msgExt("Importação cancelada.");
+    const { data, error } = await sb.rpc("conc_importar_extrato", { p_conta: c.codigo, p_arquivo: nomeArq, p_ini: x.ini, p_fim: x.fim, p_linhas: x.linhas, p_saldos: x.saldos });
+    if (error) return msgExt(/conc_importar_extrato/.test(error.message) ? "Precisa rodar o SQL 58 no Supabase." : error.message, true);
+    conta = c.codigo; if (dia < x.ini || dia > x.fim) dia = x.fim; await mudar();
+    msgExt(`${nomeConta(c.codigo)}: ${data.linhas} lançamento(s) de ${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}, ${data.novas} novo(s); saldo do fim do dia em ${data.saldos} dia(s).${!x.saldos.length ? " O arquivo não trouxe saldo: digite na conferência." : ""}`);
+  }
+  $("cArqExt").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    try {
+      msgExt("Lendo o arquivo…");
+      let x;
+      if (/\.(ofx|txt)$/i.test(f.name)) { const t = await f.text(); x = /<OFX>|<STMTTRN>/i.test(t) ? lerOFX(t) : lerExtrato(colado(t)); }
+      else if (/\.csv$/i.test(f.name)) { const t = await f.text(), sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length ? ";" : ","; x = lerExtrato(t.split(/\r?\n/).map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, "")))); }
+      else { const wb = XLSX.read(await f.arrayBuffer(), { cellDates: false }); x = lerExtrato(linhasPlanilha(XLSX, wb.Sheets[wb.SheetNames[0]])); }
+      await importarExtrato(x, f.name);
+    } catch (err) { msgExt(err.message || String(err), true); }
+  };
+  function colarExtrato() {
+    const c = $("cModC");
+    c.innerHTML = `<h2 id="cModT">Colar extrato · ${esc(nomeConta(conta))}</h2><p class="mute">Copie do site do banco (ou da planilha) as colunas <b>Data · Histórico · Valor · Saldo</b> (com ou sem a linha de títulos) e cole aqui. Linhas "SALDO…" viram o saldo do dia.</p>
+      <textarea id="exT" rows="12" style="width:100%"></textarea><div class="msg" id="exM"></div>
+      <div class="bar" style="justify-content:flex-end"><button type="button" id="exX">Cancelar</button><button type="button" class="pri" id="exOk">Importar</button></div>`;
+    $("cMod").hidden = false; $("exX").onclick = () => ($("cMod").hidden = true);
+    $("exOk").onclick = async () => {
+      try { const x = lerExtrato(colado($("exT").value)); $("cMod").hidden = true; await importarExtrato({ ...x, agencia: null, conta: null }, "colado"); }
+      catch (err) { $("exM").className = "msg err"; $("exM").textContent = err.message; }
+    };
   }
 
   /* ---------- Pagadores (mapeamento) ---------- */
@@ -381,7 +572,7 @@ ${ED ? `<form class="card" id="pForm" style="margin-bottom:14px"><h2>Adicionar m
       for (const r of rows) {
         const cli = dig(pega(r, "COD")) || codOt.get(norm(pega(r, "OTICA", "REFERENCIA"))) || "", nome = String(pega(r, "NOME DO PAGADOR", "PAGADOR")).trim();
         if (!nome) continue; if (!cli) { sem++; continue; }
-        const d = pega(r, "DATA"); lin.push({ nome, doc: dig(pega(r, "CPF")) || null, cliente: cli, cliente_nome: String(pega(r, "OTICA", "REFERENCIA")).trim(), empresa: un[norm(pega(r, "UNIDADE"))] || null, data: typeof d === "number" ? dataISO(d) : dataISO(d) });
+        const d = pega(r, "DATA"); lin.push({ nome, doc: dig(pega(r, "CPF")) || null, cliente: cli, cliente_nome: String(pega(r, "OTICA", "REFERENCIA")).trim(), empresa: un[norm(pega(r, "UNIDADE"))] || null, data: dataISO(d) });
       }
       if (!lin.length) return out("Não achei linhas com Nome do Pagador e Cód. Cliente.", true);
       if (!confirm(`Importar ${lin.length} mapeamento(s)${sem ? ` (${sem} sem código do cliente ficam de fora)` : ""}? Os que já existem são mantidos.`)) return;
@@ -394,12 +585,11 @@ ${ED ? `<form class="card" id="pForm" style="margin-bottom:14px"><h2>Adicionar m
   /* ---------- Importações ---------- */
   async function telaImp() {
     const I = await pagina("conc_importacoes", "*", "id", (q) => q.gte("em", new Date(Date.now() - 120 * 864e5).toISOString()));
-    const { data: n } = await sb.rpc("nomes_usuarios"); const NM = new Map((n || []).map((u) => [u.id, u.nome]));
     $("cCorpo").innerHTML = `<div class="card"><h2>Arquivos importados (últimos 120 dias)</h2>
-      <div class="scroll"><table><thead><tr><th>Quando</th><th>Conta</th><th>Arquivo</th><th>Período</th><th>Linhas</th><th>Novas</th><th>Por</th><th>Cópia no Drive</th></tr></thead><tbody>
-      ${I.sort((a, b) => b.id - a.id).map((i) => `<tr><td>${when(i.em)}</td><td>${esc(nomeConta(i.conta))}</td><td>${esc(i.arquivo || "")}</td><td>${dmy(i.ini)}${i.fim && i.fim !== i.ini ? " a " + dmy(i.fim) : ""}</td><td>${i.linhas}</td><td>${i.novas}</td><td>${esc(NM.get(i.por) || "–")}</td>
-        <td>${i.drive_em ? `<span class="tag ok" title="${esc(i.drive_msg || "")}">${i.novas ? "copiado " + when(i.drive_em) : "nada novo"}</span>` : '<span class="tag warn">aguardando</span>'}</td></tr>`).join("") || '<tr><td colspan="8" class="mute">Nenhum arquivo importado ainda.</td></tr>'}
-      </tbody></table></div><p class="mute">Cada importação é copiada para a planilha do banco no Drive (aba "PIX RECEBIDOS") pelo script da conta do financeiro.</p></div>`;
+      <div class="scroll"><table><thead><tr><th>Quando</th><th>Tipo</th><th>Conta</th><th>Arquivo</th><th>Período</th><th>Linhas</th><th>Novas</th><th>Por</th><th>Cópia no Drive</th></tr></thead><tbody>
+      ${I.sort((a, b) => b.id - a.id).map((i) => `<tr><td>${when(i.em)}</td><td>${i.tipo === "extrato" ? "Extrato" : "Pix"}</td><td>${esc(nomeConta(i.conta))}</td><td>${esc(i.arquivo || "")}</td><td>${dmy(i.ini)}${i.fim && i.fim !== i.ini ? " a " + dmy(i.fim) : ""}</td><td>${i.linhas}</td><td>${i.novas}</td><td>${esc(NOMES.get(i.por) || "–")}</td>
+        <td>${i.drive_em ? `<span class="tag ok" title="${esc(i.drive_msg || "")}">${i.novas ? "copiado " + when(i.drive_em) : "nada novo"}</span>` : '<span class="tag warn">aguardando</span>'}</td></tr>`).join("") || '<tr><td colspan="9" class="mute">Nenhum arquivo importado ainda.</td></tr>'}
+      </tbody></table></div><p class="mute">O script da conta do financeiro copia cada importação para a planilha do banco no Drive: extratos na aba CONTA (mesmo formato de hoje) e Pix na aba "PIX RECEBIDOS".</p></div>`;
   }
 
   try { await carregarBase(); } catch { return; }

@@ -269,6 +269,7 @@ revoke execute on function public.conc_resumo(date,date) from anon, public;
 grant execute on function public.conc_resumo(date,date) to authenticated;
 
 -- Backup no Drive (Apps Script com a chave secreta): importações ainda não copiadas para a planilha do banco
+drop function if exists public.conc_drive_fila(int);   -- (o SQL 58 troca esta função; rodar o 58 de novo depois do 56)
 create or replace function public.conc_drive_fila(p_limite int default 20)
 returns table(id bigint, conta text, empresa text, banco text, ano text, arquivo text, linhas jsonb)
 language sql stable security definer set search_path=public as $$
