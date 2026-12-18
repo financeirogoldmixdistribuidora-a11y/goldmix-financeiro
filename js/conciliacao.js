@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218164752";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218164752";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218164752";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218165143";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218165143";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218165143";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -30,7 +30,7 @@ export async function telaConciliacao(main) {
   const hoje = ymd(new Date());
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
   let CONTAS = [], PAG = [], IDX = null, aba = qs.get("aba") || "painel", conta = qs.get("conta") || "", dia = qs.get("dia") || hoje, mes = (qs.get("dia") || hoje).slice(0, 7);
-  let banco = "", unid = "", B = [], V = [], VO = [], LIG = [], CONF = null, SALDO = null, docSel = null, selB = new Set(), selV = new Set(), busca = "", fSit = "", fPag = "", NOMES = new Map();
+  let banco = "", unid = "", B = [], V = [], VO = [], LIG = [], CONF = null, SALDO = null, docSel = null, selB = new Set(), selV = new Set(), busca = "", fSit = "falta", fPag = "", NOMES = new Map();
   const edita = (c = conta) => !VER_COMO && (ctx.perfil.admin || podeEditar("conciliacao", CONTAS.find((x) => x.codigo === c)?.empresa));
   const editaAlgum = () => !VER_COMO && (ctx.perfil.admin || podeEditar("conciliacao"));
   const ct = (c) => CONTAS.find((k) => k.codigo === c);
