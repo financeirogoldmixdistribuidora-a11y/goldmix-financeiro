@@ -1,13 +1,17 @@
-import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261218151746";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261218151746";
-import { faltaLancar } from "./projetos_calc.js?v=20261218151746";
-import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261218151746";
+import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261218160735";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261218160735";
+import { faltaLancar } from "./projetos_calc.js?v=20261218160735";
+import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261218160735";
 
 /* Fluxo de caixa — mesma lógica da página PROJECAO do BI Alfa:
    saldo de hoje + vendas previstas − pagamentos = saldo projetado (por semana ou por mês).
    Vendas previstas = mesmos dias do ano anterior × tendência (últimos 90 dias ÷ mesmos 90 dias do ano anterior);
    sem histórico, média diária dos últimos 90 dias.
-   Compras simuladas (tabela simulacoes) entram como saídas extras e recebem um veredito. */
+   Compras simuladas (tabela simulacoes) entram como saídas extras e recebem um veredito.
+   Entradas por RECEBIMENTO (padrão, pedido do Marcelo em dez/2026): da venda prevista, só a parte à vista entra no dia;
+   a parte que vira boleto (% de cada empresa nos últimos 90 dias) entra no vencimento (prazo médio), e só o que os clientes
+   costumam pagar: % em dia no vencimento, % atrasado alguns dias depois; o resto (inadimplência) não entra.
+   Boletos já emitidos e em aberto entram pelo vencimento com as mesmas taxas; boletos vencidos não entram (estão em cobrança). */
 
 const addD = (s, n) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
 const addM = (s, n) => { const d = new Date(s + "T12:00:00"), dia = d.getDate(); const r = new Date(d.getFullYear(), d.getMonth() + n, 1, 12); const ult = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate(); r.setDate(Math.min(dia, ult)); return ymd(r); };
@@ -27,6 +31,7 @@ export async function telaFluxo(main) {
   const hoje = ymd(new Date());
   let fEmp = "ALL", modo = "sem", semanas = 13, meses = 6, aj = 0, sim = 0, margem = 5, usd = 0, eur = 0, comVenc = true, aberta = null;
   let excRef = new Set(EXC_PADRAO), excSeg = new Set(), estimar = true, estSeg = new Set(EST_PADRAO), comProj = true, PROJ = [];
+  let entMode = "receb", REC = [], BOH = [], RECOK = false;
   let TIT = [], VEND = {}, SALDO = {}, SIMS = [], AVISOS = [], NOMES = {}, MEDIA = {}, MED_PER = "", ultVenda = null, ALTER = null, ULT = null;
   const editaFluxo = EDIT.length > 0;
 
@@ -37,10 +42,11 @@ export async function telaFluxo(main) {
       <label class="mute">Empresa<br><select id="xEmp"><option value="ALL">Todas</option>${EMPV.map((e) => `<option value="${e[0]}">${e[1]}</option>`).join("")}</select></label>
       <label class="mute">Ver por<br><div class="seg3" id="xModo"><button data-m="sem" aria-pressed="true">Semana</button><button data-m="mes" aria-pressed="false">Mês</button></div></label>
       <label class="mute">Período<br><select id="xSem"></select></label>
+      <label class="mute">Entradas<br><div class="seg3" id="xEntM"><button data-e="receb" aria-pressed="true" title="À vista no dia + boletos no vencimento, descontada a inadimplência">Recebimentos</button><button data-e="vend" aria-pressed="false" title="Toda a venda prevista entra no dia (como no BI Alfa)">Vendas</button></div></label>
     </div></div>
   <div class="kpis kpis5">
     <div class="card kpi"><div class="mute">Saldo hoje</div><div class="num" id="kSaldo">–</div><div class="mute">bancos + caixas internos</div></div>
-    <div class="card kpi"><div class="mute">Vendas previstas</div><div class="num" id="kEnt">–</div><div class="mute" id="kEntS"></div></div>
+    <div class="card kpi"><div class="mute" id="kEntT">Vendas previstas</div><div class="num" id="kEnt">–</div><div class="mute" id="kEntS"></div></div>
     <div class="card kpi"><div class="mute">A pagar no período</div><div class="num" id="kSai">–</div><div class="mute" id="kSaiS"></div></div>
     <div class="card kpi"><div class="mute">Menor saldo projetado</div><div class="num" id="kMin">–</div><div class="mute" id="kMinS"></div></div>
     <div class="card kpi"><div class="mute" id="kNecT">Vendas cobrem tudo?</div><div class="num" id="kNec">–</div><div class="mute" id="kNecS"></div></div>
@@ -58,7 +64,7 @@ export async function telaFluxo(main) {
 
 <section class="band"><div class="wrap card">
   <div class="ahead"><h2 id="xTitG">Vendas × pagamentos por semana</h2>
-    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i>Vendas previstas</span><span><i style="background:var(--lim)"></i>A pagar</span><span id="legEst" style="display:none"><i class="hach"></i>Despesas estimadas</span><span id="legSim" style="display:none"><i style="background:var(--sim)"></i>Compras simuladas / projetos</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
+    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i><span id="legEnt">Vendas previstas</span></span><span id="legBol" style="display:none"><i style="background:#4f7be0"></i>Boletos a receber</span><span><i style="background:var(--lim)"></i>A pagar</span><span id="legEst" style="display:none"><i class="hach"></i>Despesas estimadas</span><span id="legSim" style="display:none"><i style="background:var(--sim)"></i>Compras simuladas / projetos</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
   <div id="xChart" style="margin-top:12px"></div>
 </div></section>
 
@@ -165,12 +171,23 @@ export async function telaFluxo(main) {
     for (const r of pg) if (!ehIntercompany(r.referencia)) add(r.empresa, r.seg_pai || "(sem segmento)", +r.valor_pago || 0);
     for (const t of TIT) if (t.v >= ini && t.v <= fim && !ehIntercompany(t.r)) add(t.e, t.s, t.x); // ainda em aberto daqueles meses
   }
+  // contas a receber (SQL 45): títulos em aberto + histórico dos boletos para as taxas de recebimento
+  async function carregarReceber() {
+    try {
+      const [ab, h] = await Promise.all([
+        pagina("receber_titulos", "id,empresa,doc,vencimento,valor", (q) => q.is("pagamento", null).order("id")),
+        pagina("receber_titulos", "id,empresa,emissao,vencimento,pagamento,valor", (q) => q.eq("doc", "BO").or(`vencimento.gte.${addD(hoje, -200)},emissao.gte.${addD(hoje, -95)}`).order("id")),
+      ]);
+      REC = ab.map((r) => ({ e: r.empresa, doc: r.doc, v: r.vencimento, x: +r.valor })); BOH = h; RECOK = h.length > 0;
+    } catch (e) { REC = []; BOH = []; RECOK = false; }
+    if (!RECOK) entMode = "vend";
+  }
   async function carregar() {
     ALTER = await status().catch(() => null);
     const [t, v] = await Promise.all([
       pagina("titulos_pagar", "id,volpe_id,vencimento,empresa,seg_pai,tipo_doc,fornecedor,referencia,valor,moeda,valor_moeda", (q) => q.order("id")),
       pagina("vendas_diarias", "data,empresa,valor", (q) => q.gte("data", addD(hoje, -500)).order("data")),
-      carregarSaldos(), carregarSims(), carregarAvisos(), carregarProjetos().catch(() => { PROJ = []; }),
+      carregarSaldos(), carregarSims(), carregarAvisos(), carregarProjetos().catch(() => { PROJ = []; }), carregarReceber(),
     ]);
     TIT = t.map((r) => ({ id: r.volpe_id, v: r.vencimento, e: r.empresa, s: r.seg_pai || "(sem segmento)", d: r.tipo_doc || "", f: r.fornecedor || "", r: r.referencia || "", g: ehIntercompany(r.referencia) ? (String(r.referencia).trim().toUpperCase().startsWith("QUIT DIV") ? "QUIT DIV" : "DIV ENTRE UND") : refAgrupada(r.referencia), x: +r.valor, m: r.moeda, xm: +r.valor_moeda || 0 }));
     VEND = {}; ultVenda = null;
@@ -226,6 +243,23 @@ export async function telaFluxo(main) {
     return { fator, f: (d) => { const aa = venda(E, addD(d, -364)); return fator && aa ? aa * fator : media; } };
   }
 
+  // taxas de recebimento das empresas E (últimos 90 dias de boletos emitidos; pagamento dos vencidos entre 200 e 31 dias atrás)
+  function taxas(E) {
+    const ult = addD(hoje, -1), i90 = addD(hoje, -90), h0 = addD(hoje, -200), h1 = addD(hoje, -31);
+    let bo = 0, pz = 0, em = 0, on = 0, lt = 0, ld = 0;
+    for (const r of BOH) {
+      if (!E.includes(r.empresa)) continue;
+      const x = +r.valor;
+      if (r.emissao >= i90 && r.emissao <= ult) { bo += x; pz += x * ((new Date(r.vencimento) - new Date(r.emissao)) / 864e5); }
+      if (r.vencimento >= h0 && r.vencimento <= h1) {
+        em += x; const at = r.pagamento ? (new Date(r.pagamento) - new Date(r.vencimento)) / 864e5 : null;
+        if (at !== null && at <= 3) on += x; else if (at !== null && at <= 30) { lt += x; ld += x * at; }
+      }
+    }
+    const vend = somaVendas(E, i90, ult);
+    return { pBO: vend > 0 ? Math.min(0.9, bo / vend) : 0, prazo: bo ? Math.round(pz / bo) : 25, pOn: em ? on / em : 0.85, pLate: em ? lt / em : 0.1, atraso: lt ? Math.max(1, Math.round(ld / lt)) : 7 };
+  }
+
   // opts: { modo, n, sims: [simulações a incluir], desloc: {id, k}, prev }
   function calcular(opts = {}) {
     const md = opts.modo || modo, n = opts.n || (md === "sem" ? semanas : meses);
@@ -243,6 +277,18 @@ export async function telaFluxo(main) {
         for (const d of ms[m]) ent[d] = rest > 0 ? (base[d] / rest) * sim * (dr / dm) : 0;
       }
     } else for (const d in base) ent[d] = base[d] * (1 + aj / 100);
+    // recebimentos: separa a parte à vista e joga a parte em boleto para o vencimento, descontando a inadimplência
+    const rec = entMode === "receb" && RECOK, tx = rec ? taxas(E) : null, bol = {}, addB = (d, v) => { if (d >= ini && d <= fim) bol[d] = (bol[d] || 0) + v; };
+    let bolVenc = 0, bolNao = 0;
+    if (rec) {
+      for (const d in ent) { const b = ent[d] * tx.pBO; ent[d] -= b; addB(addD(d, tx.prazo), b * tx.pOn); addB(addD(d, tx.prazo + tx.atraso), b * tx.pLate); bolNao += b * (1 - tx.pOn - tx.pLate); }
+      for (const t of REC) {
+        if (!E.includes(t.e)) continue;
+        if (t.v < ini) { bolVenc += t.x; continue; }                       // vencido: está em cobrança, não entra
+        if (t.doc === "BO") { addB(t.v, t.x * tx.pOn); addB(addD(t.v, tx.atraso), t.x * tx.pLate); bolNao += t.x * (1 - tx.pOn - tx.pLate); }
+        else addB(t.v, t.x);                                               // cartão, pix etc. a receber em data futura
+      }
+    }
     const titsE = TIT.filter((t) => E.includes(t.e));
     const fora = titsE.filter((t) => !incluido(t) && t.v <= fim).reduce((s, t) => s + valorTit(t), 0);
     let tits = titsE.filter(incluido);
@@ -253,9 +299,9 @@ export async function telaFluxo(main) {
     const venc = comVenc ? tits.filter((t) => t.v < ini && !t.sim) : [];
     const W = B.map(({ a, b }, i) => {
       const it = tits.filter((t) => t.v >= (i === 0 ? ini : a) && t.v <= b).concat(i === 0 ? venc : []);
-      let e = 0; for (let d = a < ini ? ini : a; d <= b; d = addD(d, 1)) e += ent[d] || 0;
+      let e = 0, bo = 0; for (let d = a < ini ? ini : a; d <= b; d = addD(d, 1)) { e += ent[d] || 0; bo += bol[d] || 0; }
       const simv = it.filter((t) => t.sim).reduce((s, t) => s + t.x, 0), estv = it.filter((t) => t.est).reduce((s, t) => s + t.x, 0);
-      return { a, b, ent: e, sai: it.reduce((s, t) => s + (t.sim || t.est ? t.x : valorTit(t)), 0), simv, estv, itens: it, vencidos: i === 0 ? venc.reduce((s, t) => s + valorTit(t), 0) : 0 };
+      return { a, b, ent: e + bo, vav: e, bol: bo, sai: it.reduce((s, t) => s + (t.sim || t.est ? t.x : valorTit(t)), 0), simv, estv, itens: it, vencidos: i === 0 ? venc.reduce((s, t) => s + valorTit(t), 0) : 0 };
     });
     const saldo0 = E.reduce((a, e) => a + (SALDO[e] || 0), 0);
     let s = saldo0; for (const w of W) { s += w.ent - w.sai; w.saldo = s; }
@@ -263,7 +309,7 @@ export async function telaFluxo(main) {
     const min = W.reduce((m, w) => (!m || w.saldo < m.saldo ? w : m), null);
     const sobra = totS * margem / 100, saldoFim = saldo0 + totE - totS;
     const aumento = saldoFim >= sobra ? 0 : totE > 0 ? (sobra - saldoFim) / totE : null;
-    return { E, W, saldo0, totE, totS, totSim, totEst, min, aumento, saldoFim, prev, fim, fora, md };
+    return { E, W, saldo0, totE, totS, totSim, totEst, min, aumento, saldoFim, prev, fim, fora, md, rec, tx, bolVenc, bolNao, totV: W.reduce((a, w) => a + w.vav, 0), totB: W.reduce((a, w) => a + w.bol, 0) };
   }
 
   /* ---------- veredito das simulações ---------- */
@@ -313,7 +359,10 @@ export async function telaFluxo(main) {
     for (const v of ticks) svg += `<line x1="${pl}" x2="${w - pr}" y1="${y(v)}" y2="${y(v)}" stroke="${Math.abs(v) < 1e-6 ? "#9a9db0" : "#e6e7ec"}"/><text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" fill="#5b5f6b">${milc(v)}</text>`;
     W.forEach((x, i) => {
       const cx = pl + cw * i + cw / 2, real = x.sai - x.simv - x.estv, comEst = real + x.estv;
-      svg += `<rect x="${cx - bw - 1}" y="${y(Math.max(x.ent, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.ent))}" fill="#000064" rx="2"><title>${rot(x)}: vendas previstas ${brl(x.ent)}</title></rect>`;
+      if (R.rec) {
+        svg += `<rect x="${cx - bw - 1}" y="${y(Math.max(x.vav, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.vav))}" fill="#000064" rx="2"><title>${rot(x)}${x.a < hoje ? " (a partir de hoje)" : ""}: à vista previsto ${brl(x.vav)}</title></rect>`;
+        if (x.bol > 0) svg += `<rect x="${cx - bw - 1}" y="${y(x.ent)}" width="${bw}" height="${Math.abs(y(x.vav) - y(x.ent))}" fill="#4f7be0" rx="2"><title>${rot(x)}: boletos a receber ${brl(x.bol)} (já descontada a inadimplência)</title></rect>`;
+      } else svg += `<rect x="${cx - bw - 1}" y="${y(Math.max(x.ent, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.ent))}" fill="#000064" rx="2"><title>${rot(x)}${x.a < hoje ? " (a partir de hoje)" : ""}: vendas previstas ${brl(x.ent)}</title></rect>`;
       svg += `<rect x="${cx + 1}" y="${y(Math.max(real, 0))}" width="${bw}" height="${Math.abs(y(0) - y(real))}" fill="#a3a5d6" rx="2"><title>${rot(x)}: a pagar ${brl(real)}</title></rect>`;
       if (x.estv > 0) svg += `<rect x="${cx + 1}" y="${y(comEst)}" width="${bw}" height="${Math.abs(y(real) - y(comEst))}" fill="url(#hach)" stroke="#a3a5d6" rx="2"><title>${rot(x)}: despesas estimadas (ainda não lançadas) ${brl(x.estv)}</title></rect>`;
       if (x.simv > 0) svg += `<rect x="${cx + 1}" y="${y(x.sai)}" width="${bw}" height="${Math.abs(y(comEst) - y(x.sai))}" fill="#c2410c" rx="2"><title>${rot(x)}: compras simuladas / projetos ${brl(x.simv)}</title></rect>`;
@@ -332,6 +381,8 @@ export async function telaFluxo(main) {
   function chips(R) {
     const c = [];
     c.push(sim > 0 ? `Vendas: ${brl(sim)}/mês (simulado)` : `Vendas: previsão${aj ? " " + (aj > 0 ? "+" : "") + aj + "%" : ""}${R.prev.fator ? ` (ano anterior × ${R.prev.fator.toLocaleString("pt-BR", { maximumFractionDigits: 2 })})` : " (média 90 dias)"}`);
+    if (R.rec) c.push(`Boletos: ${Math.round(R.tx.pBO * 100)}% das vendas, vencem em ~${R.tx.prazo} dias · ${Math.round(R.tx.pOn * 100)}% pagos em dia, ${Math.round(R.tx.pLate * 100)}% com ~${R.tx.atraso} dias de atraso`);
+    else c.push("Entradas: venda inteira no dia");
     c.push(`Margem ${margem}%`);
     c.push(`Vencidos: ${comVenc ? "incluídos" : "fora"}`);
     c.push(estimar ? `Despesas não lançadas: estimadas${R.totEst ? ` (${milc(R.totEst)})` : ""}` : "Despesas não lançadas: sem estimativa");
@@ -365,9 +416,11 @@ export async function telaFluxo(main) {
   }
 
   function render() {
+    for (const b of $("xEntM").children) b.setAttribute("aria-pressed", b.dataset.e === entMode);
     const R = calcular(), W = R.W;
     $("kSaldo").textContent = mil(R.saldo0);
-    $("kEnt").textContent = mil(R.totE); $("kEntS").textContent = sim > 0 ? `venda mensal simulada ${brl(sim)}` : aj ? `previsão ${aj > 0 ? "+" : ""}${aj}%` : R.prev.fator ? `ano anterior × ${R.prev.fator.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} (tendência)` : "média dos últimos 90 dias";
+    $("kEntT").textContent = R.rec ? "Recebimentos previstos" : "Vendas previstas";
+    $("kEnt").textContent = mil(R.totE); $("kEntS").textContent = R.rec ? `à vista ${mil(R.totV)} + boletos ${mil(R.totB)}${R.bolVenc ? ` · ${mil(R.bolVenc)} vencidos fora` : ""}` : sim > 0 ? `venda mensal simulada ${brl(sim)}` : aj ? `previsão ${aj > 0 ? "+" : ""}${aj}%` : R.prev.fator ? `ano anterior × ${R.prev.fator.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} (tendência)` : "média dos últimos 90 dias";
     $("kSai").textContent = mil(R.totS); $("kSaiS").textContent = [W[0]?.vencidos ? `inclui ${brl(W[0].vencidos)} vencidos` : `até ${dmy(R.fim)}`, R.totEst ? `· ${milc(R.totEst)} estimados` : "", R.totSim ? `· ${milc(R.totSim)} simulados` : ""].filter(Boolean).join(" ");
     $("kMin").textContent = mil(R.min.saldo); $("kMin").className = "num " + (R.min.saldo < 0 ? "neg" : "pos");
     $("kMinS").textContent = modo === "sem" ? `semana de ${dmy(R.min.a)}` : `fim de ${nomeMes(R.min.a)}`;
@@ -379,20 +432,22 @@ export async function telaFluxo(main) {
     $("xPrem").innerHTML = chips(R);
     $("xAvisos").innerHTML = AVISOS.map((a) => `<div class="aviso"><div><b>⚠ ${esc(a.texto)}</b><div class="avmeta">${a.inicio || a.fim ? `Vale ${a.inicio ? "de " + dmy(a.inicio) : ""}${a.fim ? " até " + dmy(a.fim) : " em diante"} · ` : ""}${esc(NOMES[a.criado_por] || "–")}, ${when(a.criado_em)}</div></div>${editaFluxo ? `<button class="link" data-aviso="${a.id}">editar</button>` : ""}</div>`).join("");
     $("legEst").style.display = R.totEst ? "" : "none";
-    $("xBase").textContent = `Vendas do Volpe até ${dmy(ultVenda)} · projeção a partir de hoje (${dmy(hoje)}) · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha`;
+    $("xBase").textContent = `${R.rec ? `Recebimentos: à vista no dia + boletos no vencimento (sem os ${mil(R.bolNao)} que a inadimplência histórica indica que não entram${R.bolVenc ? ` e sem os ${mil(R.bolVenc)} já vencidos, em cobrança` : ""}) · ` : ""}Vendas do Volpe até ${dmy(ultVenda)} · projeção a partir de hoje (${dmy(hoje)}; na semana atual, os dias que já passaram estão no saldo) · verificado no Volpe às ${ULT ? new Date(ULT).toLocaleTimeString("pt-BR") : "–"} · a tela se atualiza sozinha`;
     $("legSim").style.display = R.totSim ? "" : "none";
-    $("xTitG").textContent = modo === "sem" ? "Vendas × pagamentos por semana" : "Vendas × pagamentos por mês";
+    $("xTitG").textContent = (R.rec ? "Recebimentos" : "Vendas") + (modo === "sem" ? " × pagamentos por semana" : " × pagamentos por mês");
+    if ($("legEnt")) $("legEnt").textContent = R.rec ? "À vista previsto" : "Vendas previstas";
+    if ($("legBol")) $("legBol").style.display = R.rec ? "" : "none";
     $("xChart").innerHTML = grafico(R);
     $("xTitT").textContent = modo === "sem" ? "Semana a semana" : "Mês a mês";
     $("xTitS").textContent = modo === "sem" ? "Clique numa semana para ver o que vence nela." : "Clique num mês para ver o que vence nele. O mês atual conta a partir de hoje.";
-    const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`, cs = R.totSim > 0, ce = R.totEst > 0, ncol = 6 + (cs ? 1 : 0) + (ce ? 1 : 0);
-    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th><th>Vendas previstas</th><th>A pagar (lançado)</th>${ce ? "<th>Estimado</th>" : ""}${cs ? "<th>Simuladas / projetos</th>" : ""}<th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
+    const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`, cs = R.totSim > 0, ce = R.totEst > 0, ncol = 6 + (cs ? 1 : 0) + (ce ? 1 : 0) + (R.rec ? 2 : 0);
+    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th>${R.rec ? "<th>À vista previsto</th><th>Boletos a receber</th><th>Recebimentos</th>" : "<th>Vendas previstas</th>"}<th>A pagar (lançado)</th>${ce ? "<th>Estimado</th>" : ""}${cs ? "<th>Simuladas / projetos</th>" : ""}<th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
       W.map((w, i) => {
         const res = w.ent - w.sai;
-        let h = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" aria-expanded="${aberta === i}">${modo === "sem" ? `${ddmm(w.a)} a ${ddmm(w.b)}` : nomeMes(w.a)}</button>${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${td(w.ent)}${td(w.sai - w.simv - w.estv)}${ce ? `<td class="estc">${w.estv ? fmt(w.estv) : ""}</td>` : ""}${cs ? `<td>${w.simv ? fmt(w.simv) : ""}</td>` : ""}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? `<span class="tag warn">${modo === "sem" ? "semana" : "mês"} no vermelho</span>` : ""}${avisosDe(w).length ? `<span class="tag avtag" title="${esc(avisosDe(w).map((a) => a.texto).join(" | "))}">⚠ aviso</span>` : ""}</td></tr>`;
+        let h = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" aria-expanded="${aberta === i}">${modo === "sem" ? `${ddmm(w.a < hoje ? hoje : w.a)} a ${ddmm(w.b)}` : nomeMes(w.a)}</button>${i === 0 && w.a < hoje ? ' <span class="mute" title="Os dias que já passaram estão no saldo de hoje">(de hoje em diante)</span>' : ""}${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${R.rec ? td(w.vav) + td(w.bol) : ""}${td(w.ent)}${td(w.sai - w.simv - w.estv)}${ce ? `<td class="estc">${w.estv ? fmt(w.estv) : ""}</td>` : ""}${cs ? `<td>${w.simv ? fmt(w.simv) : ""}</td>` : ""}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? `<span class="tag warn">${modo === "sem" ? "semana" : "mês"} no vermelho</span>` : ""}${avisosDe(w).length ? `<span class="tag avtag" title="${esc(avisosDe(w).map((a) => a.texto).join(" | "))}">⚠ aviso</span>` : ""}</td></tr>`;
         if (aberta === i) h += `<tr><td colspan="${ncol}" class="l" style="background:var(--soft);white-space:normal;padding:14px">${detalhe(w, R.E)}</td></tr>`;
         return h;
-      }).join("") + `</tbody><tfoot><tr><td>Total</td>${td(R.totE)}${td(R.totS - R.totSim - R.totEst)}${ce ? `<td class="estc">${fmt(R.totEst)}</td>` : ""}${cs ? `<td>${fmt(R.totSim)}</td>` : ""}${td(R.totE - R.totS)}<td></td><td></td></tr></tfoot>`;
+      }).join("") + `</tbody><tfoot><tr><td>Total</td>${R.rec ? td(R.totV) + td(R.totB) : ""}${td(R.totE)}${td(R.totS - R.totSim - R.totEst)}${ce ? `<td class="estc">${fmt(R.totEst)}</td>` : ""}${cs ? `<td>${fmt(R.totSim)}</td>` : ""}${td(R.totE - R.totS)}<td></td><td></td></tr></tfoot>`;
     renderSims();
   }
 
@@ -536,6 +591,7 @@ export async function telaFluxo(main) {
   const opcoes = () => { const cur = modo === "sem" ? semanas : meses; $("xSem").innerHTML = OPC[modo].map(([v, t]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`).join(""); };
   opcoes();
   $("xSem").onchange = (e) => { if (modo === "sem") semanas = +e.target.value; else meses = +e.target.value; aberta = null; render(); };
+  $("xEntM").addEventListener("click", (e) => { const m = e.target.dataset.e; if (!m || m === entMode) return; if (m === "receb" && !RECOK) { alert("Sem acesso ao Contas a receber: as entradas ficam pela venda prevista."); return; } entMode = m; for (const b of $("xEntM").children) b.setAttribute("aria-pressed", b.dataset.e === m); render(); });
   $("xModo").addEventListener("click", (e) => { const m = e.target.dataset.m; if (!m || m === modo) return; modo = m; aberta = null; for (const b of $("xModo").children) b.setAttribute("aria-pressed", b.dataset.m === m); opcoes(); render(); });
 
   const timer = setInterval(async () => {

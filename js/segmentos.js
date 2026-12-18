@@ -1,6 +1,6 @@
-import { sb, podeVer, VER_COMO, ctx } from "./app.js?v=20261218151746";
-import { criarConferencia } from "./segmentos_conf.js?v=20261218151746";
-import { $, esc, when } from "./util.js?v=20261218151746";
+import { sb, podeVer, VER_COMO, ctx } from "./app.js?v=20261218160735";
+import { criarConferencia } from "./segmentos_conf.js?v=20261218160735";
+import { $, esc, when } from "./util.js?v=20261218160735";
 
 /* Segmentos (SQL 52) — substitui a planilha "Segmentos - Contas a Pagar" do Drive:
    • Guia de lançamento: 1º, 2º e 3º segmento (descrição usada na referência do Volpe), código, CAF e detalhamento
