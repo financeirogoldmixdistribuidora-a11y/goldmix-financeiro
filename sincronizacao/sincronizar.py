@@ -487,7 +487,10 @@ def rodar_conciliacao(completa, st, mudou, forcar=False):
                          'movto': r['movto'], 'valor': round(float(r['valor'] or 0), 2), 'cliente': r['cli'], 'cliente_nome': cl(r['nome']),
                          'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'documento': cl(r['doc']), 'nrodoc': cl(r['nro']), 'referencia': cl(r['ref']),
                          'tipo': cl(r['tipo']), 'origem': cl(r['origem']), 'incluido_em': cl(r['incl']), 'incluido_por': r['owner'],
-                         'dconc': _d(r['dconc']), 'conciliacao': r['fkconc']})
+                         'dconc': _d(r['dconc']), 'conciliacao': r['fkconc'], 'nropag': cl(r['nropag']),
+                         'autorizacao': (cl(r['aut']) or '').lstrip('0') or None, 'pdv_id': r['pdv'],
+                         'pdv_valor': round(float(r['pdvval']), 2) if r['pdvval'] is not None else None,
+                         'pdv_parcelas': r['pdvparc'], 'pdv_data': _d(r['pdvdata'])})
         h = hsh(rows)
         if not (forcar or completa or st.get('conc') != h): return
         ts = agora(); env = [dict(r, sincronizado_em=ts) for r in rows]

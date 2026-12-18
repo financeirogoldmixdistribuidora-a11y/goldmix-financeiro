@@ -293,3 +293,56 @@ export function pixDoExtrato(linhas) {
   return linhas.filter((l) => { const h = norm(l.historico); return l.valor > 0 && l.nome && !/GOLDMIX/.test(norm(l.nome)) && !/REDE|REDECARD|CIELO/.test(h) && (/PIX/.test(h) && /RECEB/.test(h) || /^RECEBIMENTOS /.test(h)); })
     .map((l) => ({ data: l.data, tipo: "Extrato", e2e: "EXT|" + l.chave, valor: l.valor, recebido: l.valor, tarifa: 0, devolvido: 0, doc: l.doc, nome: l.nome }));
 }
+
+/* ---------- cartões: extrato da Rede (aba "pagamentos") ---------- */
+const semZeros = (s) => { const t = String(s ?? "").trim(); return t && t !== "-" ? t.replace(/^0+(?=.)/, "") : null; };
+const txt = (v) => { const t = String(v ?? "").trim(); return t && t !== "-" ? t : null; };
+// rows = linhas da aba "pagamentos" (sheet_to_json header:1). Títulos na 1ª linha que tiver "data do recebimento".
+export function lerRede(rows) {
+  const h = rows.findIndex((r) => (r || []).some((c) => norm(c) === "DATA DO RECEBIMENTO"));
+  if (h < 0) throw new Error('Não achei a aba "pagamentos" do extrato da Rede (coluna "data do recebimento").');
+  const cab = rows[h].map(norm), c = (n) => cab.indexOf(n);
+  const C = { data: c("DATA DO RECEBIMENTO"), venda: c("DATA ORIGINAL DA VENDA"), venc: c("DATA ORIGINAL DE VENCIMENTO"), bruto: c("VALOR BRUTO DA PARCELA ORIGINAL"),
+    brutoAt: c("VALOR BRUTO DA PARCELA ATUALIZADA"), taxa: c("TAXA MDR"), mdr: c("VALOR MDR DESCONTADO"), liq: c("VALOR LIQUIDO DA PARCELA"), nsu: c("NSU/CV"), tid: c("TID"),
+    aut: c("NUMERO DA AUTORIZACAO"), lote: c("RESUMO DE VENDAS/NUMERO DO LOTE"), estabNome: c("NOME DO ESTABELECIMENTO"), estab: c("ESTABELECIMENTO"),
+    mod: c("MODALIDADE"), band: c("BANDEIRA"), nparc: c("NUMERO DE PARCELAS"), parc: c("PARCELA"), status: c("STATUS") };
+  if (C.data < 0 || C.liq < 0 || C.aut < 0) throw new Error("Extrato da Rede sem as colunas esperadas (data do recebimento, valor líquido da parcela, número da autorização).");
+  const n = (v) => { if (v == null || v === "" || v === "-") return null; return typeof v === "number" ? v : numExt(v); };
+  const linhas = [];
+  for (const r of rows.slice(h + 1)) {
+    if (!r) continue;
+    const data = dataISO(r[C.data]), liq = n(r[C.liq]); if (!data || liq == null) continue;
+    const aut = semZeros(r[C.aut]), nsu = txt(r[C.nsu]), parcela = parseInt(r[C.parc]) || 1;
+    const taxa = C.taxa >= 0 ? (typeof r[C.taxa] === "number" ? r[C.taxa] : (n(String(r[C.taxa] || "").replace("%", "")) ?? 0) / (/%/.test(String(r[C.taxa])) ? 100 : 1)) : null;
+    linhas.push({ data, venda: dataISO(r[C.venda]), vencimento: dataISO(r[C.venc]), bruto: n(r[C.brutoAt]) ?? n(r[C.bruto]), taxa, mdr: n(r[C.mdr]), liquido: Math.round(liq * 100) / 100,
+      nsu, tid: txt(r[C.tid]), autorizacao: aut, lote: txt(r[C.lote]), estab: txt(r[C.estab]), estab_nome: txt(r[C.estabNome]), modalidade: txt(r[C.mod]), bandeira: txt(r[C.band]),
+      parcelas: parseInt(r[C.nparc]) || 1, parcela, status: txt(r[C.status]), chave: `${nsu || ""}|${aut || ""}|${parcela}|${data}|${cent(liq)}` });
+  }
+  const ds = linhas.map((l) => l.data).sort(), estabs = [...new Set(linhas.map((l) => l.estab).filter(Boolean))];
+  return { linhas, ini: ds[0], fim: ds[ds.length - 1], estab: estabs[0] || null, estabs, estab_nome: linhas.find((l) => l.estab_nome)?.estab_nome || null };
+}
+
+// pagamentos da Rede × lançamentos de cartão do Volpe pela autorização: valor igual; senão o mais próximo entre as parcelas ainda livres
+// (o Volpe lança cada parcela com a taxa estimada, então o líquido da Rede costuma diferir alguns centavos/reais)
+export function casarCartoes(rede, volpe) {
+  const porAut = new Map();
+  for (const v of volpe) if (v.autorizacao) porAut.set(v.autorizacao, (porAut.get(v.autorizacao) || []).concat(v));
+  const usados = new Set(rede.filter((r) => r.volpe_id).map((r) => +r.volpe_id)), sug = new Map();
+  const ordem = [...rede].filter((r) => !r.volpe_id).sort((a, b) => (a.parcela || 1) - (b.parcela || 1));
+  for (const pass of ["exato", "perto"]) for (const r of ordem) {
+    if (sug.has(r.id) || !r.autorizacao) continue;
+    const cs = (porAut.get(r.autorizacao) || []).filter((v) => !usados.has(+v.id) && v.movto === "C");
+    if (!cs.length) continue;
+    let v = cs.find((v) => cent(v.valor) === cent(r.liquido));
+    if (!v && pass === "perto") v = cs.filter((v) => !v.dconc).concat(cs.filter((v) => v.dconc)).sort((a, b) => Math.abs(a.valor - r.liquido) - Math.abs(b.valor - r.liquido))[0];
+    if (v) { sug.set(r.id, { volpe: v, exato: cent(v.valor) === cent(r.liquido) }); usados.add(+v.id); }
+  }
+  // autorização que não está no PDV (ex.: "NJBXFR"): lançamento de cartão pendente da mesma venda (data) com valor parecido (até 5%)
+  for (const r of ordem) {
+    if (sug.has(r.id) || !r.venda) continue;
+    const cs = volpe.filter((v) => !usados.has(+v.id) && !v.dconc && v.movto === "C" && v.pdv_id && v.pdv_data === r.venda && Math.abs(v.valor - r.liquido) <= r.liquido * 0.05)
+      .sort((a, b) => Math.abs(a.valor - r.liquido) - Math.abs(b.valor - r.liquido));
+    if (cs[0]) { sug.set(r.id, { volpe: cs[0], exato: false, porData: true }); usados.add(+cs[0].id); }
+  }
+  return sug;
+}

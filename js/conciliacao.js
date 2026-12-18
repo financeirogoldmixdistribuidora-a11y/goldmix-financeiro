@@ -1,18 +1,21 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218120220";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218120220";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato } from "./conciliacao_casar.js?v=20261218120220";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218133125";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218133125";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218133125";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
      clicar no dia abre a Conferência diária (saldos, motivo e observação quando há divergência, ou "OK direto").
    · Recebimentos (Pix): Excel "extrato a receber" do Itaú × entradas do Volpe (sem cartões e boletos), ligações e mapeamento de pagadores.
    · Extratos: extrato completo de qualquer banco (Excel, CSV, OFX ou colado) → lançamentos e saldo do dia; comparação com o Volpe pelo valor.
+   · Cartões (Rede, SQL 61): pagamentos da Rede × lançamentos de cartão do Volpe pela autorização (PDV); diferença = taxa a ajustar.
    · Pagadores (mapeamento) · Importações (e a cópia no Drive). */
 
 const UN = { FOR: "Fortaleza", BEL: "Belém", NAT: "Natal", LAB: "Next Lab" };
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const MOTIVOS = ["PIX faltando", "Baixa em outro dia", "Lançamento a menor/maior", "Tarifa ou juros não lançados", "Dívida entre unidades", "Lançamento em duplicidade", "Transferência não lançada", "Outros"];
 const FORA_PIX = ["BO", "CC", "CD"];   // boletos e cartões: conciliação à parte, não entram nos recebimentos por Pix
+// cartão = documento CC/CD/C2…C12 ou lançamento com autorização da maquininha (PDV); boleto = BO
+const foraPix = (x) => FORA_PIX.includes(x.documento) || /^C\d{1,2}$/.test(x.documento || "") || !!x.autorizacao;
 const addDia = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return ymd(x); };
 const cent = (v) => Math.round((+v || 0) * 100);
 const fimDeSemana = (d) => [0, 6].includes(new Date(d + "T12:00:00").getDay());
@@ -41,12 +44,12 @@ export async function telaConciliacao(main) {
 </div></header>
 <section class="band"><div class="wrap">
   <div class="abas" role="tablist" id="cAbas">
-    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="dia">Recebimentos (Pix)</button><button role="tab" data-a="ext">Extratos</button>
+    <button role="tab" data-a="painel">Painel</button><button role="tab" data-a="dia">Recebimentos (Pix)</button><button role="tab" data-a="ext">Extratos</button><button role="tab" data-a="car">Cartões (Rede)</button>
     <button role="tab" data-a="pag">Pagadores</button><button role="tab" data-a="imp">Importações</button>
   </div>
   <div id="cCorpo"><div class="card mute">Carregando…</div></div>
 </div></section>
-<input type="file" id="cArq" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqMap" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqExt" accept=".xlsx,.xls,.csv,.ofx,.txt" hidden>
+<input type="file" id="cArq" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqMap" accept=".xlsx,.xls,.csv" hidden><input type="file" id="cArqExt" accept=".xlsx,.xls,.csv,.ofx,.txt" hidden><input type="file" id="cArqRede" accept=".xlsx,.xls" hidden>
 <div class="ov" id="cOv"><div class="pane" id="cPane" role="dialog" aria-modal="true"></div></div>
 <div class="cmod" id="cMod" hidden><div class="card" id="cModC" role="dialog" aria-modal="true" aria-labelledby="cModT"></div></div>`;
 
@@ -79,7 +82,7 @@ export async function telaConciliacao(main) {
       ? `<label class="mute">Mês e ano<br><input type="month" id="cMes" value="${mes}"></label>
          <label class="mute">Banco / conta<br><select id="cBanco">${bancos().map((b) => `<option value="${esc(b)}" ${b === banco ? "selected" : ""}>${esc(b)} · ${CONTAS.filter((c) => c.banco === b).map((c) => c.codigo).join(", ")}</option>`).join("")}</select></label>
          <label class="mute">Unidade<br><select id="cUnid"><option value="">Todas as unidades</option>${Object.entries(UN).map(([k, n]) => `<option value="${k}" ${k === unid ? "selected" : ""}>${n}</option>`).join("")}</select></label>`
-      : ["dia", "ext"].includes(aba) ? selConta() + selDia() : "";
+      : ["dia", "ext", "car"].includes(aba) ? selConta() + selDia() : "";
     if ($("cConta")) $("cConta").onchange = (e) => { conta = e.target.value; banco = ct(conta).banco; mudar(); };
     if ($("cDia")) { $("cDia").onchange = (e) => { if (e.target.value) { dia = e.target.value; mudar(); } }; $("cAnt").onclick = () => { dia = addDia(dia, -1); mudar(); }; $("cProx").onclick = () => { dia = addDia(dia, 1); mudar(); }; }
     if ($("cMes")) $("cMes").onchange = (e) => { if (e.target.value) { mes = e.target.value; mudar(); } };
@@ -95,6 +98,7 @@ export async function telaConciliacao(main) {
       if (aba === "painel") await telaPainel();
       else if (aba === "dia") { await carregarDia(); telaDia(); }
       else if (aba === "ext") await telaExt();
+      else if (aba === "car") await telaCar();
       else if (aba === "pag") telaPag();
       else await telaImp();
     } catch (e) { $("cCorpo").innerHTML = `<div class="card"><p class="msg err">${esc(e.message || e)}</p></div>`; }
@@ -220,9 +224,9 @@ export async function telaConciliacao(main) {
       sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
       sb.from("conc_volpe_saldo").select("saldo,sincronizado_em").eq("conta", conta).eq("data", dia).maybeSingle(),
     ]);
-    B = b; V = v.filter((x) => !FORA_PIX.includes(x.documento)); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
+    B = b; V = v.filter((x) => !foraPix(x)); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
     const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
-    VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !FORA_PIX.includes(x.documento));
+    VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !foraPix(x));
   }
   function estado() {
     const ligB = new Map(), ligV = new Map();
@@ -527,6 +531,114 @@ export async function telaConciliacao(main) {
       catch (err) { $("exM").className = "msg err"; $("exM").textContent = err.message; }
     };
   }
+
+  /* ---------- Cartões (Rede) ---------- */
+  let CAR = [], CARV = new Map(), CARSUG = new Map();
+  async function telaCar() {
+    CAR = await pagina("conc_cartao", "*", "id", (q) => q.eq("conta", conta).eq("data", dia));
+    const auts = [...new Set(CAR.map((r) => r.autorizacao).filter(Boolean))], vendas = [...new Set(CAR.map((r) => r.venda).filter(Boolean))], lig = CAR.map((r) => r.volpe_id).filter(Boolean);
+    const vs = [];
+    for (let i = 0; i < auts.length; i += 150) vs.push(...await pagina("conc_volpe", "*", "id", (q) => q.in("autorizacao", auts.slice(i, i + 150))));
+    if (vendas.length) vs.push(...await pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).is("dconc", null).not("pdv_id", "is", null).in("pdv_data", vendas)));
+    for (let i = 0; i < lig.length; i += 150) vs.push(...await pagina("conc_volpe", "*", "id", (q) => q.in("id", lig.slice(i, i + 150))));
+    CARV = new Map(vs.map((v) => [+v.id, v]));
+    // os já ligados a outros pagamentos da Rede (de outros dias) não podem ser sugeridos de novo
+    const outros = new Set();
+    const ids = [...CARV.keys()];
+    for (let i = 0; i < ids.length; i += 150) { const { data } = await sb.from("conc_cartao").select("id,volpe_id").in("volpe_id", ids.slice(i, i + 150)); for (const x of data || []) if (!CAR.some((r) => r.id === x.id)) outros.add(+x.volpe_id); }
+    CARSUG = casarCartoes(CAR, [...CARV.values()].filter((v) => !outros.has(+v.id) && v.conta === conta));
+    const { data: ex } = await sb.from("conc_extrato").select("historico,valor").eq("conta", conta).eq("data", dia);
+    const entrou = (ex || []).filter((e) => /TRANSFERENCIA AUTOM|RECEBIMENTO REDE|REDECARD/i.test(e.historico) && +e.valor > 0);
+    const ED = edita();
+    const liq = CAR.reduce((a, r) => a + +r.liquido, 0), ligs = CAR.filter((r) => r.volpe_id), semPar = CAR.filter((r) => !r.volpe_id && !CARSUG.has(r.id));
+    const vLig = ligs.reduce((a, r) => a + +(CARV.get(+r.volpe_id)?.valor || 0), 0), difLig = ligs.reduce((a, r) => a + (+r.liquido - +(CARV.get(+r.volpe_id)?.valor || 0)), 0);
+    const k = (t, v, s2, cls = "") => `<div class="card kpi ${cls}"><div class="mute">${t}</div><div class="num">${v}</div><div class="mute">${s2}</div></div>`;
+    $("cKpis").className = "kpis ckp5";
+    $("cKpis").innerHTML = k("Rede pagou (líquido)", brl(liq), `${CAR.length} parcela(s) em ${dmy(dia)}`, "kb")
+      + k("Ligadas ao Volpe", `${ligs.length} de ${CAR.length}`, `Volpe ${brl(vLig)}`, "ks")
+      + k("Diferença (taxas)", brl(difLig), "Rede − Volpe das ligadas: ajustar no Volpe", Math.abs(difLig) < 0.005 ? "kok" : "kd")
+      + k("Sem lançamento no Volpe", String(semPar.length), semPar.length ? brl(semPar.reduce((a, r) => a + +r.liquido, 0)) : "tudo encontrado", semPar.length ? "kns" : "kok")
+      + k("Entrou no extrato", entrou.length ? brl(entrou.reduce((a, e) => a + +e.valor, 0)) : "–", entrou.length ? "transferência automática / Rede no dia" : "importe o extrato do banco", "knb");
+    const st = (v) => !v ? "" : v.dconc ? `<span class="tag ok">conciliado ${dmy(v.dconc)}</span>` : '<span class="tag warn">a conciliar</span>';
+    const linV = (v) => `<b>${fmt(+v.valor)}</b> <span class="mute">· PK ${v.id}${v.nropag ? " · Nr. Pagto " + esc(v.nropag) : ""}</span><div class="mute">${esc(v.cliente_nome || v.razao || "")} · ${esc(v.documento || "")} · venda ${v.pdv_data ? dmy(v.pdv_data) : "?"}</div>`;
+    const ordem = [...CAR].sort((a, b) => !!a.volpe_id - !!b.volpe_id || (a.autorizacao || "").localeCompare(b.autorizacao || "") || a.parcela - b.parcela);
+    const lin = ordem.map((r) => {
+      const v = r.volpe_id ? CARV.get(+r.volpe_id) : null, sg = !v ? CARSUG.get(r.id) : null, alvo = v || sg?.volpe, dif = alvo ? +r.liquido - +alvo.valor : null;
+      return `<tr class="${v ? "clig" : ""}"><td>${r.venda ? dmy(r.venda) : ""}</td><td>${esc(r.autorizacao || "–")}<div class="mute nowrap">NSU ${esc(r.nsu || "–")}</div></td>
+        <td>${esc(r.bandeira || "")}<div class="mute">${esc(r.modalidade || "")}</div></td><td>${r.parcela}/${r.parcelas}</td><td>${r.bruto != null ? fmt(+r.bruto) : ""}</td>
+        <td>${r.taxa != null ? (r.taxa * 100).toFixed(2).replace(".", ",") + "%" : ""}<div class="mute">${r.mdr != null ? fmt(+r.mdr) : ""}</div></td><td><b>${fmt(+r.liquido)}</b></td>
+        <td class="cnome">${alvo ? linV(alvo) + (sg ? `<div class="cav">Sugerido${sg.porData ? " pela data da venda e valor (autorização não está no PDV)" : sg.exato ? "" : " pela autorização (parcela de valor mais próximo)"}</div>` : "") : '<span class="tag hot">não achei no Volpe</span>'}</td>
+        <td>${dif != null ? `<b style="color:var(${Math.abs(dif) < 0.005 ? "--ok" : "--warn"})">${brl(dif)}</b>` : ""}<div>${st(alvo)}</div></td>
+        <td>${ED ? (v ? `<button type="button" data-des="${r.id}">Desligar</button>` : `${sg ? `<button type="button" class="pri" data-lig="${r.id}">Ligar</button> ` : ""}<button type="button" data-esc="${r.id}">Escolher…</button>`) : ""}</td></tr>`;
+    }).join("");
+    $("cCorpo").innerHTML = `<div class="card">
+  <div class="bar" style="margin-top:0">${ED ? `<button type="button" class="pri" id="kImp">Importar extrato da Rede (Excel)</button>${CARSUG.size ? `<button type="button" id="kSug">Ligar sugeridos (${CARSUG.size})</button>` : ""}` : ""}
+    <span class="mute">Arquivo da Rede com a aba "pagamentos" (pode ter vários dias). Cada parcela paga pela Rede é procurada no Volpe pela autorização da maquininha.</span></div>
+  <div class="msg" id="kMsg"></div>
+  <div class="scroll"><table><thead><tr><th>Venda</th><th>Autorização</th><th>Bandeira</th><th>Parc.</th><th>Bruto</th><th>Taxa</th><th>Líquido Rede</th><th>Lançamento no Volpe</th><th>Diferença</th><th></th></tr></thead>
+  <tbody>${lin || '<tr><td colspan="10" class="mute">Nenhum pagamento da Rede importado para esta conta neste dia.</td></tr>'}</tbody></table></div>
+  <p class="mute">Diferença = líquido pago pela Rede − valor lançado no Volpe (o Volpe lança a parcela com a taxa estimada). Conciliar no Volpe: procure pelo PK ou Nr. Pagto, ajuste a diferença (taxa) e concilie com a data do recebimento. "Ligar" aqui só registra o par no sistema.</p>
+</div>`;
+    if ($("kImp")) $("kImp").onclick = () => $("cArqRede").click();
+    if ($("kSug")) $("kSug").onclick = () => ligarCartoes([...CARSUG].map(([id, s]) => ({ id, volpe_id: s.volpe.id })));
+    $("cCorpo").onclick = (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.lig) ligarCartoes([{ id: +b.dataset.lig, volpe_id: CARSUG.get(+b.dataset.lig).volpe.id }]);
+      else if (b.dataset.des) ligarCartoes([{ id: +b.dataset.des, volpe_id: null }]);
+      else if (b.dataset.esc) escolherVolpeCartao(CAR.find((r) => r.id === +b.dataset.esc));
+    };
+  }
+  const msgCar = (t, err) => { const m = $("kMsg"); if (!m) return alert(t); m.className = "msg" + (err ? " err" : ""); m.textContent = t; };
+  async function ligarCartoes(pares) {
+    const { error } = await sb.rpc("conc_cartao_ligar", { p_pares: pares });
+    if (error) return msgCar(error.message, true);
+    await telaCar(); msgCar(`${pares.length} parcela(s) ${pares[0].volpe_id ? "ligada(s)" : "desligada(s)"}.`);
+  }
+  async function escolherVolpeCartao(r) {
+    const c = $("cModC");
+    const { data } = await sb.from("conc_volpe").select("*").eq("conta", conta).is("dconc", null).eq("movto", "C").not("pdv_id", "is", null)
+      .gte("valor", Math.max(0, r.liquido * 0.8)).lte("valor", r.liquido * 1.2).order("pdv_data", { ascending: false }).limit(200);
+    const cs = (data || []).sort((a, b) => (a.pdv_data === r.venda ? 0 : 1) - (b.pdv_data === r.venda ? 0 : 1) || Math.abs(a.valor - r.liquido) - Math.abs(b.valor - r.liquido));
+    c.innerHTML = `<h2 id="cModT">Escolher o lançamento do Volpe</h2><p class="mute">Rede: ${fmt(+r.liquido)} · autorização ${esc(r.autorizacao || "–")} · venda ${r.venda ? dmy(r.venda) : "?"} · parcela ${r.parcela}/${r.parcelas}. Cartões a conciliar na conta com valor parecido (±20%):</p>
+      <div class="scroll" style="max-height:50vh"><table><thead><tr><th></th><th>Venda</th><th>Autorização</th><th>Cliente</th><th>Valor</th></tr></thead><tbody>
+      ${cs.map((v) => `<tr><td><input type="radio" name="kv" value="${v.id}"></td><td>${v.pdv_data ? dmy(v.pdv_data) : ""}</td><td>${esc(v.autorizacao || "–")}</td><td class="cnome">${esc(v.cliente_nome || v.razao || "")}<div class="mute">PK ${v.id} · ${esc(v.documento || "")}</div></td><td>${fmt(+v.valor)}</td></tr>`).join("") || '<tr><td colspan="5" class="mute">Nenhum cartão a conciliar com valor parecido.</td></tr>'}
+      </tbody></table></div>
+      <div class="bar" style="justify-content:flex-end"><button type="button" id="kvX">Cancelar</button><button type="button" class="pri" id="kvOk">Ligar</button></div>`;
+    $("cMod").hidden = false;
+    $("kvX").onclick = () => ($("cMod").hidden = true);
+    $("kvOk").onclick = async () => { const v = c.querySelector('input[name="kv"]:checked'); if (!v) return; $("cMod").hidden = true; await ligarCartoes([{ id: r.id, volpe_id: +v.value }]); };
+  }
+  function contaDaRede(x) {
+    return new Promise(async (ok) => {
+      const { data: m } = x.estab ? await sb.from("conc_rede_estab").select("conta").eq("estab", x.estab).maybeSingle() : { data: null };
+      if (m && ct(m.conta)) return ok({ conta: m.conta, lembrar: false });
+      const c = $("cModC");
+      c.innerHTML = `<h2 id="cModT">Em qual conta cai o dinheiro desta Rede?</h2><p class="mute">Estabelecimento ${esc(x.estab || "?")} ${esc(x.estab_nome || "")}. A Rede deposita numa conta intermediária e transfere para a conta principal: escolha a conta principal (a do Volpe).</p>
+        <label>Conta no Volpe<select id="krC">${CONTAS.filter((k) => edita(k.codigo)).map((k) => `<option value="${k.codigo}" ${k.codigo === conta ? "selected" : ""}>${esc(nomeConta(k.codigo))} · ${k.codigo}</option>`).join("")}</select></label>
+        <label><input type="checkbox" id="krG" checked> Lembrar este estabelecimento para as próximas importações</label>
+        <div class="bar" style="justify-content:flex-end"><button type="button" id="krX">Cancelar</button><button type="button" class="pri" id="krOk">Importar</button></div>`;
+      $("cMod").hidden = false;
+      $("krX").onclick = () => { $("cMod").hidden = true; ok(null); };
+      $("krOk").onclick = () => { $("cMod").hidden = true; ok({ conta: $("krC").value, lembrar: $("krG").checked }); };
+    });
+  }
+  $("cArqRede").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    try {
+      msgCar("Lendo o arquivo…");
+      const wb = XLSX.read(await f.arrayBuffer(), { cellDates: false });
+      const nome = wb.SheetNames.find((n) => norm(n) === "PAGAMENTOS") || wb.SheetNames.find((n) => /PAGAMENTOS/.test(norm(n)) && !/FUTUROS/.test(norm(n))) || wb.SheetNames[0];
+      const x = lerRede(linhasPlanilha(XLSX, wb.Sheets[nome]));
+      if (!x.linhas.length) return msgCar("Não achei pagamentos no arquivo (aba \"pagamentos\" vazia).", true);
+      if (x.estabs.length > 1) return msgCar(`O arquivo tem mais de um estabelecimento (${x.estabs.join(", ")}). Exporte da Rede um estabelecimento por vez.`, true);
+      const d = await contaDaRede(x); if (!d) return msgCar("Importação cancelada.");
+      if (!edita(d.conta)) return msgCar("Você não lança na conciliação dessa conta.", true);
+      const { data, error } = await sb.rpc("conc_importar_rede", { p_conta: d.conta, p_arquivo: f.name, p_estab: x.estab || "", p_estab_nome: x.estab_nome || "", p_lembrar: d.lembrar, p_linhas: x.linhas });
+      if (error) return msgCar(/conc_importar_rede/.test(error.message) ? "Precisa rodar o SQL 61 no Supabase." : error.message, true);
+      conta = d.conta; if (dia < x.ini || dia > x.fim) dia = x.fim; await mudar();
+      msgCar(`${nomeConta(d.conta)}: ${data.linhas} parcela(s) paga(s) pela Rede de ${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}, ${data.novas} nova(s).`);
+    } catch (err) { msgCar(err.message || String(err), true); }
+  };
 
   /* ---------- Pagadores (mapeamento) ---------- */
   function clientesConhecidos() {
