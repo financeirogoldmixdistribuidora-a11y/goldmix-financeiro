@@ -617,3 +617,10 @@ table.ccal .chj{background:#eceefa}
 .ctot{width:auto;margin:6px 0 12px;font-size:.92em}.ctot td,.ctot th{padding:4px 12px;text-align:right}.ctot td:first-child,.ctot th:first-child{text-align:left}
 .ctot .ctok td:first-child{color:var(--ok)}.ctot .ctsug td:first-child{color:var(--warn)}.ctot .cthot td:first-child{color:var(--hot)}.ctot .cttot td{font-weight:600;border-top:2px solid var(--line,#ddd)}
 #xTab tr.realrow td{background:#eef8f6;white-space:normal}
+/* conciliação: observação do dia no cartão Diferença */
+.ckdif{position:relative}
+.cinfo{position:absolute;top:10px;right:10px;width:24px;height:24px;border-radius:50%;padding:0;font:italic 700 13px Georgia,serif;line-height:22px;text-align:center;background:#fff;border:1.5px solid currentColor;color:var(--navy,#0b1f6b);cursor:pointer}
+.cinfo.tem{background:var(--warn,#c98a00);color:#fff;border-color:var(--warn,#c98a00)}
+.cnota{margin-top:6px;font-size:.85em;font-style:italic;color:#5b4a00;background:#fff6d8;border-radius:6px;padding:4px 8px;max-height:3.6em;overflow:hidden}
+.cnotapop{position:absolute;z-index:30;top:40px;right:8px;width:300px;background:#fff;color:#111;border:1px solid #d6d9e0;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px;text-align:left}
+.cnotapop textarea{width:100%;margin-top:6px;font:inherit;border:2px solid var(--navy,#0b1f6b);border-radius:8px;padding:6px}

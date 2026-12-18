@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218162309";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218162309";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218162309";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218163135";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218163135";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218163135";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -15,6 +15,7 @@ const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julh
 const MOTIVOS = ["PIX faltando", "Baixa em outro dia", "Lançamento a menor/maior", "Tarifa ou juros não lançados", "Dívida entre unidades", "Lançamento em duplicidade", "Transferência não lançada", "Outros"];
 const FORA_PIX = ["BO", "CC", "CD"];   // boletos e cartões: conciliação à parte, não entram nos recebimentos por Pix
 // cartão = documento CC/CD/C2…C12 ou lançamento com autorização da maquininha (PDV); boleto = BO
+const PIX_AJUSTE = /PIX ANTECIPADO|PIX A MAIS|PIX A MAIOR/;   // lançamentos que a Letícia cria depois para um Pix que sobrou
 const foraPix = (x) => FORA_PIX.includes(x.documento) || /^C\d{1,2}$/.test(x.documento || "") || !!x.autorizacao;
 const addDia = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return ymd(x); };
 const cent = (v) => Math.round((+v || 0) * 100);
@@ -215,16 +216,51 @@ export async function telaConciliacao(main) {
     : `<div class="cfech pend">Saldo do dia ainda não conferido. ${edita() ? '<button type="button" id="cConfAbr">Conferir saldo do dia</button>' : ""}</div>`;
 
   /* ---------- Recebimentos (Pix) ---------- */
+  /* ---------- observação do dia (motivo da diferença) ---------- */
+  let NOTA = null;
+  async function carregarNota() {
+    const { data, error } = await sb.from("conc_notas").select("*").eq("conta", conta).eq("data", dia).maybeSingle();
+    NOTA = error ? undefined : data;   // undefined = falta o SQL 64
+  }
+  // "i" no cartão Diferença: abre a observação do dia (vale para as abas Recebimentos e Extratos)
+  function enfeitarDif() {
+    const card = [...$("cKpis").querySelectorAll(".kpi")].find((c) => /^Diferença/.test(c.querySelector(".mute")?.textContent || "")); if (!card || NOTA === undefined) return;
+    card.classList.add("ckdif");
+    card.insertAdjacentHTML("beforeend", `<button type="button" class="cinfo${NOTA ? " tem" : ""}" id="cNotaBt" title="${NOTA ? esc(NOTA.texto) : "Motivo da diferença do dia"}" aria-label="Motivo da diferença">i</button>${NOTA ? `<div class="cnota" title="${esc((NOTA_NOME(NOTA)))}">${esc(NOTA.texto)}</div>` : ""}`);
+    $("cNotaBt").onclick = (e) => {
+      e.stopPropagation(); if ($("cNotaPop")) return $("cNotaPop").remove();
+      const ED = edita();
+      card.insertAdjacentHTML("beforeend", `<div class="cnotapop" id="cNotaPop" role="dialog" aria-label="Motivo da diferença"><b>Motivo da diferença</b>
+        <textarea id="cNotaT" rows="3" ${ED ? "" : "readonly"} placeholder="Ex.: Pix de 16/12 lançado no cód. 11051 só amanhã">${esc(NOTA?.texto || "")}</textarea>
+        ${NOTA ? `<div class="mute">${esc(NOTA_NOME(NOTA))}</div>` : ""}
+        <div class="bar" style="justify-content:flex-end;margin:6px 0 0"><button type="button" id="cNotaX">${ED ? "Cancelar" : "Fechar"}</button>${ED ? '<button type="button" class="pri" id="cNotaOk">Salvar</button>' : ""}</div></div>`);
+      $("cNotaT").focus();
+      $("cNotaPop").onclick = (ev) => ev.stopPropagation();
+      $("cNotaX").onclick = () => $("cNotaPop").remove();
+      if ($("cNotaOk")) $("cNotaOk").onclick = async () => {
+        const { error } = await sb.rpc("conc_nota_salvar", { p_conta: conta, p_data: dia, p_texto: $("cNotaT").value });
+        if (error) return alert(/conc_nota_salvar/.test(error.message) ? "Precisa rodar o SQL 64 no Supabase." : error.message);
+        await carregarNota(); mudar();
+      };
+    };
+  }
+  const NOTA_NOME = (n) => `${NOMES.get(n.por) || "–"} · ${when(n.em)}`;
+
   async function carregarDia() {
-    const [b, v, vo, l, f, s] = await Promise.all([
+    const [b, v, vo, l, f, s, ant] = await Promise.all([
       pagina("conc_banco", "*", "id", (q) => q.eq("conta", conta).eq("data", dia)),
       pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("data", dia).eq("movto", "C")),
       pagina("conc_volpe", "id,conta,data,valor,cliente,cliente_nome,razao,cnpj,documento", "id", (q) => q.eq("movto", "C").gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5)).in("conta", CONTAS.map((c) => c.codigo))),
-      pagina("conc_vinculos", "*", "id", (q) => q.in("conta", CONTAS.map((c) => c.codigo)).gte("data", addDia(dia, -5)).lte("data", addDia(dia, 5))),
+      pagina("conc_vinculos", "*", "id", (q) => q.in("conta", CONTAS.map((c) => c.codigo)).gte("data", addDia(dia, -20)).lte("data", addDia(dia, 20))),
       sb.from("conc_dias").select("*").eq("conta", conta).eq("data", dia).maybeSingle(),
       sb.from("conc_volpe_saldo").select("saldo,sincronizado_em").eq("conta", conta).eq("data", dia).maybeSingle(),
+      // "PIX ANTECIPADO" / "PIX A MAIS": a Letícia lança depois, quando o Pix sobrou; entram como candidatos do dia do Pix (até 20 dias depois)
+      pagina("conc_volpe", "*", "id", (q) => q.eq("conta", conta).eq("movto", "C").gt("data", dia).lte("data", addDia(dia, 20)).ilike("referencia", "%PIX A%")),
+      carregarNota(),
     ]);
-    B = b; V = v.filter((x) => !foraPix(x)); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
+    const ligOutroDia = new Set(l.filter((x) => !(x.data === dia && x.conta === conta)).flatMap((x) => x.volpe_ids));
+    const extras = ant.filter((x) => PIX_AJUSTE.test(norm(x.referencia)) && !ligOutroDia.has(x.id)).map((x) => ({ ...x, outroDia: true }));
+    B = b; V = v.filter((x) => !foraPix(x) && !ligOutroDia.has(x.id)).concat(extras); LIG = l.filter((x) => x.data === dia && x.conta === conta); CONF = f.data; SALDO = s.data;
     const ligadosOutros = new Set(l.flatMap((x) => x.volpe_ids));
     VO = vo.filter((x) => !(x.conta === conta && x.data === dia) && !ligadosOutros.has(x.id) && !foraPix(x));
   }
@@ -254,6 +290,7 @@ export async function telaConciliacao(main) {
     $("cKpis").innerHTML = k("Saldo banco (Pix)", brl(bt), `${B.length} recebimento(s)`, "kb") + k("Saldo sistema", brl(vt), `${Vf.length} entrada(s) sem cartões e boletos`, "ks")
       + k("Diferença", brl(bt - vt), `${brl(ncS)} não contém sistema − ${brl(ncB)} não contém banco`, Math.abs(bt - vt) < 0.005 ? "kok" : "kd")
       + k("Não contém banco", brl(ncB), `${soloV.length} entrada(s) do Volpe sem Pix ligado`, "knb") + k("Não contém sistema", brl(ncS), `${soloB.length} Pix sem lançamento ligado`, "kns");
+    enfeitarDif();
     const nSug = E.sug.filter((s) => s.forca === "mapa").length, nVal = E.sug.filter((s) => s.forca === "valor").length;
     const q = norm(busca);
     const okSit = (lig, sug) => !fSit || (fSit === "falta" ? !lig : fSit === "nb" ? !lig && !sug : fSit === "sug" ? !lig && sug : lig);
@@ -274,7 +311,7 @@ export async function telaConciliacao(main) {
     const linV = Vf.filter((v) => okV(v) && okSit(E.ligV.get(v.id), E.sugV.get(v.id))).sort((a, b) => ordem(E.ligV.get(a.id), E.sugV.get(a.id)) - ordem(E.ligV.get(b.id), E.sugV.get(b.id)) || (a.cliente_nome || "").localeCompare(b.cliente_nome || "")).map((v) => {
       const lig = E.ligV.get(v.id), sug = E.sugV.get(v.id);
       return `<tr data-g="${grupo(lig, sug)}" class="${lig ? "clig" : ""}"><td>${ED && !lig ? `<input type="checkbox" data-sv="${v.id}" ${selV.has(v.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
-        <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div></td>
+        <td class="cnome"><div>${esc(v.cliente_nome || v.razao || "–")} <span class="mute">${v.cliente ?? ""}</span></div><div class="mute">${esc(v.documento || "")} ${esc(v.referencia || "")}</div>${v.outroDia ? `<div class="cav">Lançado no Volpe em ${dmy(v.data)} para um Pix deste dia</div>` : ""}</td>
         <td>${fmt(v.valor)}</td><td>${situ(lig, sug)}</td></tr>`;
     }).join("");
     const cntSit = (f) => B.filter((b) => (f === "falta" ? !E.ligB.has(b.id) : f === "nb" ? !E.ligB.has(b.id) && !E.sugB.has(b.id) : f === "sug" ? !E.ligB.has(b.id) && E.sugB.has(b.id) : E.ligB.has(b.id))).length;
@@ -480,6 +517,7 @@ export async function telaConciliacao(main) {
     $("cKpis").innerHTML = k("Saldo do extrato", sbanco != null ? brl(sbanco) : "–", sbanco != null ? "fim do dia, do arquivo" : "importe o extrato do dia", "kb") + k("Saldo do sistema", ssis != null ? brl(ssis) : "–", "conciliado no Volpe, fim do dia", "ks")
       + k("Diferença", dif != null ? brl(dif) : "–", "extrato − sistema", dif == null ? "" : Math.abs(dif) < 0.005 ? "kok" : "kd")
       + k("Só no extrato", brl(soE.reduce((a, e) => a + +e.valor, 0)), `${soE.length} lançamento(s) sem valor igual no Volpe`, "kns") + k("Só no sistema", brl(soV.reduce((a, v) => a + sv(v), 0)), `${soV.length} lançamento(s) sem valor igual no extrato`, "knb");
+    await carregarNota(); enfeitarDif();
     const tag = (ok) => (ok ? '<span class="tag ok">bate</span>' : '<span class="tag hot">falta</span>');
     // Volpe: conciliados do dia com saldo corrido (a partir do saldo conciliado de ontem); pendentes em amarelo, sem saldo
     let corr = sini ?? (ssis != null ? ssis - vc.reduce((a, v) => a + sv(v), 0) : null);
