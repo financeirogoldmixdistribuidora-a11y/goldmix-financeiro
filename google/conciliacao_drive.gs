@@ -131,13 +131,16 @@ function concPlanilha_(imp, cache) {
   return (cache[chave] = { sh, ja, und });
 }
 
-// data · histórico · valor (centavos) de uma linha da aba CONTA, para não repetir o que já está lá
+// data · valor (centavos) de uma linha da aba CONTA, para não repetir o que já está lá.
+// O histórico fica de fora de propósito: a planilha antiga tem o histórico cortado ("PIX RECEBIDO FRANCIS16/12") e o OFX traz o completo.
+// Linhas de saldo ("SALDO …") têm chave própria. Conta repetições: dois Pix de mesmo valor no dia contam como dois.
 function concChave_(data, hist, valor) {
   let d = data instanceof Date ? Utilities.formatDate(data, 'America/Sao_Paulo', 'yyyy-MM-dd') : String(data || '').trim();
   const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) d = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
   let v = valor;
   if (typeof v !== 'number') { const t = String(v || '').replace(/[R$\s]/g, ''); v = t.indexOf(',') >= 0 ? parseFloat(t.replace(/\./g, '').replace(',', '.')) : parseFloat(t); }
-  return d + '|' + concNorm_(hist) + '|' + (isNaN(v) ? '' : Math.round(v * 100));
+  const h = concNorm_(hist), tipo = /^SALDO ANTERIOR/.test(h) ? 'SA' : /^SALDO/.test(h) ? 'S' : 'M';
+  return d + '|' + tipo + '|' + (isNaN(v) ? '' : Math.round(v * 100));
 }
 
 function concCopiar_(imp, cache) {
