@@ -178,21 +178,30 @@ export function lerExtrato(rows) {
     const ag = tx.match(/AGENCIA\s*:?\s*(\d[\d-]*)/), ct = tx.match(/CONTA(?: CORRENTE)?\s*:?\s*(\d[\d.-]*)/);
     if (ag && !info.agencia) info.agencia = dig(ag[1]); if (ct && !info.conta) info.conta = dig(ct[1]);
     const cab = r.map(norm);
-    const c = { data: col(cab, "DATA", "DATA LANCAMENTO", "DATA MOV", "DT"), hist: col(cab, "HISTORICO", "LANCAMENTO", "LANCAMENTOS", "DESCRICAO", "DETALHAMENTO", "MEMO"),
+    const c = { data: col(cab, "DATA", "DATA LANCAMENTO", "DATA MOV", "DT"), hist: col(cab, "DESCRICAO", "HISTORICO", "LANCAMENTO", "LANCAMENTOS", "DETALHAMENTO", "MEMO"),
+      cpf: col(cab, "CPF/CNPJ", "CPF", "CNPJ"), ag: col(cab, "AGENCIA"), ct: col(cab, "CONTA"),
       valor: col(cab, "VALOR", "VALOR (R$)", "VALOR R$"), cred: col(cab, "CREDITO", "CREDITO (R$)", "ENTRADA"), deb: col(cab, "DEBITO", "DEBITO (R$)", "SAIDA"),
-      saldo: col(cab, "SALDO", "SALDO (R$)", "SALDO TOTAL"), doc: col(cab, "DOCUMENTO", "DOC", "N DOCUMENTO", "NUMERO DOCUMENTO"), razao: col(cab, "RAZAO SOCIAL", "NOME", "FAVORECIDO") };
+      saldo: col(cab, "SALDO", "SALDO (R$)", "SALDO TOTAL"), doc: col(cab, "DOCUMENTO", "DOC", "DCTO", "N DOCUMENTO", "NUMERO DOCUMENTO"), razao: col(cab, "RAZAO SOCIAL", "NOME", "FAVORECIDO") };
+    if (c.hist >= 0 && c.hist === c.razao) c.razao = -1;
     if (c.data >= 0 && c.hist >= 0 && (c.valor >= 0 || c.cred >= 0 || c.deb >= 0)) { h = i; C = c; break; }
   }
   if (h < 0) {   // colado sem títulos: data · histórico · valor · (saldo)
     const r0 = rows.find((r) => r && dataISO(r[0]));
     if (!r0) throw new Error("Não achei as colunas do extrato (Data, Histórico/Lançamento, Valor). Confira o arquivo ou cole com essas colunas.");
-    h = rows.indexOf(r0) - 1; C = { data: 0, hist: 1, valor: 2, cred: -1, deb: -1, saldo: rows.some((r) => r && r.length > 3 && String(r[3] ?? "").trim()) ? 3 : -1, doc: -1, razao: -1 };
+    h = rows.indexOf(r0) - 1; C = { data: 0, hist: 1, valor: 2, cred: -1, deb: -1, cpf: -1, ag: -1, ct: -1, saldo: rows.some((r) => r && r.length > 3 && String(r[3] ?? "").trim()) ? 3 : -1, doc: -1, razao: -1 };
   }
   const linhas = [], saldoLinhas = [], cont = new Map(); let ult = null, saldoAnterior = null;
+  const cabTxt = (rows[h] || []).map(norm).join("|");
   for (const r of rows.slice(h + 1)) {
     if (!r || !r.some((x) => x != null && String(x).trim() !== "")) continue;
+    if (r.map(norm).join("|") === cabTxt) continue;                                  // título repetido
+    const d0 = String(r[C.data] ?? "").trim();
+    if (d0 && !dataISO(r[C.data])) { if (/^TOTAL/.test(norm(d0))) break; continue; }  // "Total" do Bradesco: fim dos lançamentos (o resto são "últimos lançamentos" e saldos de aplicação)
+    if (C.ag >= 0 && !info.agencia && r[C.ag]) info.agencia = dig(r[C.ag]);
+    if (C.ct >= 0 && !info.conta && r[C.ct]) info.conta = dig(r[C.ct]);
     let data = dataISO(r[C.data]); if (!data) data = ult; if (!data) continue; ult = data;
-    let hist = String(r[C.hist] ?? "").trim(); if (C.razao >= 0 && r[C.razao] && String(r[C.razao]).trim() !== "-") hist += " " + String(r[C.razao]).trim();
+    const razao = C.razao >= 0 && r[C.razao] && String(r[C.razao]).trim() !== "-" ? String(r[C.razao]).trim() : "", cpf = C.cpf >= 0 ? dig(r[C.cpf]) : "";
+    let hist = String(r[C.hist] ?? "").trim(); if (razao && !norm(hist).includes(norm(razao))) hist += " · " + razao;
     const vl = C.valor >= 0 ? numExt(r[C.valor]) : (numExt(r[C.cred]) || 0) - Math.abs(numExt(r[C.deb]) || 0);
     const sd = C.saldo >= 0 ? numExt(r[C.saldo]) : null;
     if (ehSaldo(hist)) {
@@ -201,7 +210,7 @@ export function lerExtrato(rows) {
       continue;
     }
     if (vl == null || (vl === 0 && !hist)) continue;
-    linhas.push({ data, historico: hist || "(sem histórico)", documento: C.doc >= 0 && r[C.doc] != null ? String(r[C.doc]).trim() || null : null, valor: Math.round(vl * 100) / 100, saldo: sd, chave: chaveLinha(cont, data, hist, vl) });
+    linhas.push({ data, historico: hist || "(sem histórico)", documento: C.doc >= 0 && r[C.doc] != null ? String(r[C.doc]).trim() || null : null, valor: Math.round(vl * 100) / 100, saldo: sd, chave: chaveLinha(cont, data, hist, vl), nome: razao || null, doc: cpf || null });
   }
   const ds = linhas.map((l) => l.data).concat(saldoLinhas.map((s) => s.data)).sort();
   const desc = linhas.length > 1 && linhas[0].data > linhas[linhas.length - 1].data;
@@ -234,4 +243,28 @@ export function casarValores(extrato, volpe) {
   for (const v of volpe) { const k = (v.movto === "D" ? -1 : 1) * cent(v.valor); livres.set(k, (livres.get(k) || []).concat(v.id)); }
   for (const e of extrato) { const k = cent(e.valor), l = livres.get(k); if (l && l.length) { const v = l.shift(); par.set("e" + e.id, v); par.set("v" + v, e.id); } }
   return par;
+}
+
+// CSV do banco: acentos em UTF-8 ou Windows-1252 (BNB), separador ; ou , e aspas
+export function textoArquivo(buf) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { return new TextDecoder("windows-1252").decode(buf); }
+}
+export function csvLinhas(txt) {
+  const l1 = txt.split(/\r\n|\n|\r/)[0] || "", sep = (l1.match(/;/g) || []).length >= (l1.match(/,/g) || []).length ? ";" : ",";
+  const rows = []; let r = [], c = "", q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === sep) { r.push(c); c = ""; }
+    else if (ch === "\r" || ch === "\n") { if (ch === "\r" && txt[i + 1] === "\n") i++; r.push(c); rows.push(r); r = []; c = ""; }
+    else c += ch;
+  }
+  if (c || r.length) { r.push(c); rows.push(r); }
+  return rows;
+}
+// Pix recebidos que vêm com nome/CPF no extrato completo (ex.: Itaú Belém) → linhas para os Recebimentos (Pix)
+export function pixDoExtrato(linhas) {
+  return linhas.filter((l) => l.valor > 0 && l.nome && /PIX/.test(norm(l.historico)) && /RECEB/.test(norm(l.historico)))
+    .map((l) => ({ data: l.data, tipo: "Extrato", e2e: "EXT|" + l.chave, valor: l.valor, recebido: l.valor, tarifa: 0, devolvido: 0, doc: l.doc, nome: l.nome }));
 }

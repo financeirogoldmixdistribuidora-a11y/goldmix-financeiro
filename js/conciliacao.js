@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218110000";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218110000";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores } from "./conciliacao_casar.js?v=20261218110000";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218111512";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218111512";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato } from "./conciliacao_casar.js?v=20261218111512";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -471,16 +471,19 @@ export async function telaConciliacao(main) {
     const c = await contaDoArquivo(x); if (!c) return msgExt("Importação cancelada.");
     const { data, error } = await sb.rpc("conc_importar_extrato", { p_conta: c.codigo, p_arquivo: nomeArq, p_ini: x.ini, p_fim: x.fim, p_linhas: x.linhas, p_saldos: x.saldos });
     if (error) return msgExt(/conc_importar_extrato/.test(error.message) ? "Precisa rodar o SQL 58 no Supabase." : error.message, true);
+    // Pix com nome e CPF/CNPJ no extrato (ex.: Itaú Belém) também vão para os Recebimentos (Pix) – só nos dias sem o arquivo detalhado
+    let px = 0; const pix = pixDoExtrato(x.linhas);
+    if (pix.length) { const r = await sb.rpc("conc_importar", { p_conta: c.codigo, p_arquivo: "extrato:" + nomeArq, p_ini: x.ini, p_fim: x.fim, p_linhas: pix }); if (!r.error) px = r.data.novas; }
     conta = c.codigo; if (dia < x.ini || dia > x.fim) dia = x.fim; await mudar();
-    msgExt(`${nomeConta(c.codigo)}: ${data.linhas} lançamento(s) de ${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}, ${data.novas} novo(s); saldo do fim do dia em ${data.saldos} dia(s).${!x.saldos.length ? " O arquivo não trouxe saldo: digite na conferência." : ""}`);
+    msgExt(`${nomeConta(c.codigo)}: ${data.linhas} lançamento(s) de ${dmy(x.ini)}${x.fim !== x.ini ? " a " + dmy(x.fim) : ""}, ${data.novas} novo(s); saldo do fim do dia em ${data.saldos} dia(s).${!x.saldos.length ? " O arquivo não trouxe saldo: digite na conferência." : ""}${px ? ` ${px} Pix com nome foram para Recebimentos (Pix).` : ""}`);
   }
   $("cArqExt").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     try {
       msgExt("Lendo o arquivo…");
       let x;
-      if (/\.(ofx|txt)$/i.test(f.name)) { const t = await f.text(); x = /<OFX>|<STMTTRN>/i.test(t) ? lerOFX(t) : lerExtrato(colado(t)); }
-      else if (/\.csv$/i.test(f.name)) { const t = await f.text(), sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length ? ";" : ","; x = lerExtrato(t.split(/\r?\n/).map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, "")))); }
+      if (/\.(ofx|txt)$/i.test(f.name)) { const t = textoArquivo(await f.arrayBuffer()); x = /<OFX>|<STMTTRN>/i.test(t) ? lerOFX(t) : lerExtrato(colado(t)); }
+      else if (/\.csv$/i.test(f.name)) x = lerExtrato(csvLinhas(textoArquivo(await f.arrayBuffer())));
       else { const wb = XLSX.read(await f.arrayBuffer(), { cellDates: false }); x = lerExtrato(linhasPlanilha(XLSX, wb.Sheets[wb.SheetNames[0]])); }
       await importarExtrato(x, f.name);
     } catch (err) { msgExt(err.message || String(err), true); }
