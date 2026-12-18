@@ -217,21 +217,46 @@ export function lerExtrato(rows) {
   return { ...info, ini: ds[0], fim: ds[ds.length - 1], linhas, saldos: saldosDoDia(linhas, saldoLinhas, saldoAnterior, desc) };
 }
 
-// OFX (todos os bancos exportam): lançamentos, conta e saldo final
+// Nome e CPF/CNPJ dentro do histórico do banco. Itaú: "PIX RECEBIDO TATIANA01/12 TATIANA POMPEU DE ALMEIDA ME 04.245.691/0001-44"
+// (nome cortado + data, depois o nome completo e o documento) ou "RECEBIMENTOS OPTICA IZAC LTDA 55.749.270/0001-91".
+const DOC_FIM = /\s(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})\s*$/;
+const PREFIXOS = /^(PIX RECEBIDO|PIX ENVIADO|PIX DEVOLVIDO|RECEBIMENTOS?|PAGAMENTOS?|BOLETO PAGO|TAR\/CUSTAS COBRANCA|TED RECEBIDA|TED ENVIADA|DOC RECEBIDO|TRANSFERENCIA RECEBIDA|TRANSFERENCIA ENVIADA)\s+/i;
+export function nomeDoHistorico(h) {
+  const s = String(h || "").replace(/\s+/g, " ").trim(), m = s.match(DOC_FIM);
+  if (!m) return { nome: null, doc: null };
+  let r = s.slice(0, m.index).trim();
+  const dt = r.match(/\d{2}\/\d{2}\s+/);   // nome cortado + data do Pix: o nome completo vem depois
+  if (dt && dt.index < 40) r = r.slice(dt.index + dt[0].length);
+  else if (PREFIXOS.test(r)) r = r.replace(PREFIXOS, "");
+  else return { nome: null, doc: dig(m[1]) };
+  r = r.replace(/\s\d{11}$/, "").trim();   // CPF do MEI colado no fim do nome
+  return { nome: r || null, doc: dig(m[1]) };
+}
+
+// OFX (todos os bancos exportam): lançamentos, conta e saldos. O Itaú manda "SALDO ANTERIOR" e
+// "SALDO TOTAL DISPONÍVEL DIA" como se fossem lançamentos: viram saldo, não entram nos lançamentos.
 export function lerOFX(txt) {
   const tag = (b, t) => { const m = b.match(new RegExp(`<${t}>([^<\\r\\n]*)`, "i")); return m ? m[1].trim() : null; };
   const d8 = (s) => (s && /^\d{8}/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
+  const num = (s) => { const t = String(s ?? "").trim(); if (!t) return null; const n = parseFloat(t.includes(",") && !t.includes(".") ? t.replace(",", ".") : t.replace(/,/g, "")); return isNaN(n) ? null : n; };
   const info = { agencia: dig(tag(txt, "BRANCHID")), conta: dig(tag(txt, "ACCTID")) };
-  const linhas = [], cont = new Map();
+  // Itaú não manda BRANCHID: o ACCTID é agência (4) + conta
+  if (!info.agencia && info.conta && info.conta.length >= 9 && dig(tag(txt, "BANKID")).replace(/^0+/, "") === "341") { info.agencia = info.conta.slice(0, 4); info.conta = info.conta.slice(4); }
+  const linhas = [], saldoLinhas = [], cont = new Map(); let saldoAnterior = null;
   for (const b of txt.split(/<STMTTRN>/i).slice(1)) {
-    const data = d8(tag(b, "DTPOSTED")), v = numExt(String(tag(b, "TRNAMT") || "").replace(",", ".")); if (!data || v == null) continue;
-    const hist = [tag(b, "MEMO"), tag(b, "NAME")].filter(Boolean).join(" ").trim(), fit = tag(b, "FITID");
-    linhas.push({ data, historico: hist || "(sem histórico)", documento: tag(b, "CHECKNUM") || tag(b, "REFNUM"), valor: v, saldo: null, chave: fit ? `OFX|${fit}|${data}|${cent(v)}` : chaveLinha(cont, data, hist, v) });
+    const data = d8(tag(b, "DTPOSTED")), v = num(tag(b, "TRNAMT")); if (!data || v == null) continue;
+    const hist = [tag(b, "MEMO"), tag(b, "NAME")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(), fit = tag(b, "FITID");
+    if (ehSaldo(hist)) { if (/ANTERIOR/.test(norm(hist))) saldoAnterior = v; else saldoLinhas.push({ data, saldo: v, dia: true }); continue; }
+    const { nome, doc } = nomeDoHistorico(hist);
+    linhas.push({ data, historico: hist || "(sem histórico)", documento: fit || tag(b, "CHECKNUM") || tag(b, "REFNUM"), valor: Math.round(v * 100) / 100, saldo: null,
+      chave: fit ? `OFX|${fit}|${data}|${cent(v)}` : chaveLinha(cont, data, hist, v), nome, doc });
   }
-  const bal = txt.match(/<LEDGERBAL>([\s\S]*?)(<\/LEDGERBAL>|<AVAILBAL>|$)/i), saldos = [];
-  if (bal) { const d = d8(tag(bal[1], "DTASOF")), v = numExt(String(tag(bal[1], "BALAMT") || "").replace(",", ".")); if (d && v != null) saldos.push({ data: d, saldo: v }); }
-  const ds = linhas.map((l) => l.data).sort();
-  return { ...info, ini: ds[0], fim: ds[ds.length - 1], linhas, saldos };
+  let saldos = saldosDoDia(linhas, saldoLinhas, saldoLinhas.length ? null : saldoAnterior, false);
+  // saldo final do arquivo (LEDGERBAL) só quando o banco não manda o saldo de cada dia
+  const bal = txt.match(/<LEDGERBAL>([\s\S]*?)(<\/LEDGERBAL>|<AVAILBAL>|$)/i);
+  if (bal && !saldoLinhas.length) { const d = d8(tag(bal[1], "DTASOF")), v = num(tag(bal[1], "BALAMT")); if (d && v != null) saldos = saldos.filter((s) => s.data !== d).concat({ data: d, saldo: v }).sort((a, b) => a.data.localeCompare(b.data)); }
+  const ds = linhas.map((l) => l.data).concat(saldoLinhas.map((s) => s.data)).sort();
+  return { ...info, ini: ds[0], fim: ds[ds.length - 1], linhas, saldos, saldoAnterior };
 }
 
 // texto colado (Ctrl+C do site do banco ou da planilha) → linhas e colunas
@@ -265,6 +290,6 @@ export function csvLinhas(txt) {
 }
 // Pix recebidos que vêm com nome/CPF no extrato completo (ex.: Itaú Belém) → linhas para os Recebimentos (Pix)
 export function pixDoExtrato(linhas) {
-  return linhas.filter((l) => l.valor > 0 && l.nome && /PIX/.test(norm(l.historico)) && /RECEB/.test(norm(l.historico)))
+  return linhas.filter((l) => { const h = norm(l.historico); return l.valor > 0 && l.nome && !/GOLDMIX/.test(norm(l.nome)) && !/REDE|REDECARD|CIELO/.test(h) && (/PIX/.test(h) && /RECEB/.test(h) || /^RECEBIMENTOS /.test(h)); })
     .map((l) => ({ data: l.data, tipo: "Extrato", e2e: "EXT|" + l.chave, valor: l.valor, recebido: l.valor, tarifa: 0, devolvido: 0, doc: l.doc, nome: l.nome }));
 }
