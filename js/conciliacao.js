@@ -1,6 +1,6 @@
-import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218145638";
-import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218145638";
-import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218145638";
+import { sb, ctx, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261218151746";
+import { $, esc, fmt, brl, ymd, dmy, when } from "./util.js?v=20261218151746";
+import { norm, dig, lerExtratoItau, linhasPlanilha, indicePagadores, candidatos, casar, dataISO, lerExtrato, lerOFX, colado, casarValores, textoArquivo, csvLinhas, pixDoExtrato, lerRede, casarCartoes } from "./conciliacao_casar.js?v=20261218151746";
 
 /* Conciliação bancária (SQL 56 + 58) — substitui o sistema da Letícia.
    · Painel: calendário conta × dia por banco e unidade. O dia é CONCILIADO quando o saldo do extrato bate com o do sistema (Volpe);
@@ -262,7 +262,7 @@ export async function telaConciliacao(main) {
     const okV = (v) => !q || norm(v.cliente_nome).includes(q) || norm(v.razao).includes(q) || String(v.cliente) === busca.trim() || norm(v.referencia).includes(q) || fmt(v.valor).includes(busca.trim())
       || (pagDe.get(v.cliente) || "").includes(q) || (E.ligV.get(v.id)?.banco_ids || []).some((i) => norm(B.find((b) => b.id === i)?.nome).includes(q));
     const situ = (lig, sug) => lig ? `<button type="button" class="tag ok" data-desf="${lig.id}" title="Conciliado: ${lig.tipo === "auto" ? "ligado automaticamente" : "ligado à mão"}${lig.obs ? " · " + esc(lig.obs) : ""}${ED ? " · clique para desfazer" : ""}" ${ED ? "" : "disabled"}>OK</button>`
-      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${sug.forca === "mapa" ? "Bate · pagador" : "Bate · valor"}</span>` : '<span class="tag hot">Não bateu</span>';
+      : sug ? `<span class="tag ${sug.forca === "mapa" ? "csug" : "warn"}" title="${esc(sug.motivo)}">${/^Pix copia e cola/.test(sug.motivo) ? "Bate · QR Code" : sug.forca === "mapa" ? "Bate · pagador" : "Bate · valor"}</span>` : '<span class="tag hot">Não bateu</span>';
     const grupo = (lig, sug) => (lig ? "l" + lig.id : sug ? "s" + sug.i : "");
     const ordem = (lig, sug) => (lig ? 2 : sug ? 1 : 0); // pendentes no alto
     const linB = B.filter((b) => okB(b) && okSit(E.ligB.get(b.id), E.sugB.get(b.id))).sort((a, b) => ordem(E.ligB.get(a.id), E.sugB.get(a.id)) - ordem(E.ligB.get(b.id), E.sugB.get(b.id)) || (a.hora || "").localeCompare(b.hora || "")).map((b) => {

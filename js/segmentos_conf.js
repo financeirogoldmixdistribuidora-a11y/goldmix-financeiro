@@ -1,5 +1,5 @@
-import { sb, empresasVisiveis } from "./app.js?v=20261218145638";
-import { $, esc, fmt, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261218145638";
+import { sb, empresasVisiveis } from "./app.js?v=20261218151746";
+import { $, esc, fmt, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261218151746";
 
 /* Segmentos · Conferência dos lançamentos (SQL 53) — a "tabela dinâmica dos pagamentos" que o financeiro fazia no Excel
    (planilha DESPESAS): segmento pai → segmento → sub-segmento (texto da referência antes do hífen) × mês, e a lista dos

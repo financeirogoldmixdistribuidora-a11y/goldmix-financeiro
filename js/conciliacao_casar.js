@@ -95,8 +95,15 @@ export function casar({ banco, volpe, idx, volpeOutros = [], contaNome = (c) => 
   const sug = [], usadoB = new Set(), usadoV = new Set(), avisos = new Map(), cand = new Map();
   for (const b of banco) cand.set(b.id, candidatos(b, idx, volpe.concat(volpeOutros)));
   const livresV = () => volpe.filter((v) => !usadoV.has(v.id));
+  // 0. Pix copia e cola: o identificador do QR Code (txid) do banco é o mesmo gravado no pedido do Volpe — par exato
+  const porTxid = new Map(volpe.filter((v) => v.txid).map((v) => [v.txid, v]));
+  for (const b of banco) {
+    const v = b.txid && porTxid.get(b.txid);
+    if (v && !usadoV.has(v.id)) { sug.push({ b: [b.id], v: [v.id], forca: "mapa", motivo: "Pix copia e cola (mesmo identificador do QR Code)" }); usadoB.add(b.id); usadoV.add(v.id); }
+  }
   // 1. pagador conhecido + mesmo valor
   for (const b of banco) {
+    if (usadoB.has(b.id)) continue;
     const cs = cand.get(b.id); if (!cs.size) continue;
     const v = livresV().find((v) => cs.has(v.cliente) && cent(v.valor) === cent(b.valor));
     if (v) { sug.push({ b: [b.id], v: [v.id], forca: "mapa", motivo: cs.get(v.cliente) === "mapa" ? "pagador mapeado" : "CNPJ/nome do cadastro" }); usadoB.add(b.id); usadoV.add(v.id); }
