@@ -1,7 +1,7 @@
-import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261218160834";
-import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261218160834";
-import { faltaLancar } from "./projetos_calc.js?v=20261218160834";
-import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261218160834";
+import { sb, ctx, empresasVisiveis, podeEditar } from "./app.js?v=20261218161834";
+import { $, esc, fmt, brl, mil, parse, ymd, dmy, short, when, refAgrupada, ehIntercompany } from "./util.js?v=20261218161834";
+import { faltaLancar } from "./projetos_calc.js?v=20261218161834";
+import { botaoCmt, carregarAbertos } from "./comentarios.js?v=20261218161834";
 
 /* Fluxo de caixa — mesma lógica da página PROJECAO do BI Alfa:
    saldo de hoje + vendas previstas − pagamentos = saldo projetado (por semana ou por mês).
@@ -64,7 +64,7 @@ export async function telaFluxo(main) {
 
 <section class="band"><div class="wrap card">
   <div class="ahead"><h2 id="xTitG">Vendas × pagamentos por semana</h2>
-    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i><span id="legEnt">Vendas previstas</span></span><span id="legBol" style="display:none"><i style="background:#4f7be0"></i>Boletos a receber</span><span><i style="background:var(--lim)"></i>A pagar</span><span id="legEst" style="display:none"><i class="hach"></i>Despesas estimadas</span><span id="legSim" style="display:none"><i style="background:var(--sim)"></i>Compras simuladas / projetos</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
+    <div class="leg" style="margin:0"><span><i style="background:var(--bar)"></i><span id="legEnt">Vendas previstas</span></span><span id="legBol" style="display:none"><i style="background:#4f7be0"></i>Boletos a receber</span><span id="legReal" style="display:none"><i style="background:#2a9d8f"></i>Já recebido</span><span><i style="background:var(--lim)"></i>A pagar</span><span id="legEst" style="display:none"><i class="hach"></i>Despesas estimadas</span><span id="legSim" style="display:none"><i style="background:var(--sim)"></i>Compras simuladas / projetos</span><span><i style="background:var(--ok);height:3px"></i>Saldo projetado</span></div></div>
   <div id="xChart" style="margin-top:12px"></div>
 </div></section>
 
@@ -176,7 +176,7 @@ export async function telaFluxo(main) {
     try {
       const [ab, h] = await Promise.all([
         pagina("receber_titulos", "id,empresa,doc,vencimento,valor", (q) => q.is("pagamento", null).order("id")),
-        pagina("receber_titulos", "id,empresa,emissao,vencimento,pagamento,valor", (q) => q.eq("doc", "BO").or(`vencimento.gte.${addD(hoje, -200)},emissao.gte.${addD(hoje, -95)}`).order("id")),
+        pagina("receber_titulos", "id,empresa,emissao,vencimento,pagamento,valor,valor_pago", (q) => q.eq("doc", "BO").or(`vencimento.gte.${addD(hoje, -200)},emissao.gte.${addD(hoje, -95)}`).order("id")),
       ]);
       REC = ab.map((r) => ({ e: r.empresa, doc: r.doc, v: r.vencimento, x: +r.valor })); BOH = h; RECOK = h.length > 0;
     } catch (e) { REC = []; BOH = []; RECOK = false; }
@@ -309,7 +309,15 @@ export async function telaFluxo(main) {
     const min = W.reduce((m, w) => (!m || w.saldo < m.saldo ? w : m), null);
     const sobra = totS * margem / 100, saldoFim = saldo0 + totE - totS;
     const aumento = saldoFim >= sobra ? 0 : totE > 0 ? (sobra - saldoFim) / totE : null;
-    return { E, W, saldo0, totE, totS, totSim, totEst, min, aumento, saldoFim, prev, fim, fora, md, rec, tx, bolVenc, bolNao, totV: W.reduce((a, w) => a + w.vav, 0), totB: W.reduce((a, w) => a + w.bol, 0) };
+    // já recebido no 1º período (do começo da semana/mês até ontem): vendas à vista realizadas + boletos pagos
+    const r0 = B[0].a, r1 = addD(ini, -1); let real = null;
+    if (r0 <= r1) {
+      let vend = 0, boE = 0, boP = 0;
+      for (let d = r0; d <= r1; d = addD(d, 1)) vend += venda(E, d);
+      for (const r of BOH) { if (!E.includes(r.empresa)) continue; if (r.emissao >= r0 && r.emissao <= r1) boE += +r.valor; if (r.pagamento && r.pagamento >= r0 && r.pagamento <= r1) boP += +(r.valor_pago ?? r.valor); }
+      real = RECOK ? { a: r0, b: r1, vend, boE, boP, x: vend - boE + boP } : { a: r0, b: r1, vend, x: vend };
+    }
+    return { real, E, W, saldo0, totE, totS, totSim, totEst, min, aumento, saldoFim, prev, fim, fora, md, rec, tx, bolVenc, bolNao, totV: W.reduce((a, w) => a + w.vav, 0), totB: W.reduce((a, w) => a + w.bol, 0) };
   }
 
   /* ---------- veredito das simulações ---------- */
@@ -348,7 +356,7 @@ export async function telaFluxo(main) {
   const avisosDe = (x) => AVISOS.filter((a) => (a.inicio || a.fim) && (!a.inicio || a.inicio <= x.b) && (!a.fim || a.fim >= x.a));
   function grafico(R) {
     const W = R.W, w = 1000, h = 344, pl = 70, pr = 16, pt = 24, pb = 58, n = W.length, cw = (w - pl - pr) / n;
-    const vals = W.flatMap((x) => [x.ent, x.sai, x.saldo, 0]);
+    const vals = W.flatMap((x, i) => [x.ent + (i === 0 && R.real ? R.real.x : 0), x.sai, x.saldo, 0]);
     let mx = Math.max(...vals), mn = Math.min(...vals); if (mx === mn) mx = mn + 1;
     const pad = (mx - mn) * 0.1; mx += pad; if (mn < 0) mn -= pad;
     const y = (v) => pt + (mx - v) / (mx - mn) * (h - pt - pb);
@@ -359,6 +367,7 @@ export async function telaFluxo(main) {
     for (const v of ticks) svg += `<line x1="${pl}" x2="${w - pr}" y1="${y(v)}" y2="${y(v)}" stroke="${Math.abs(v) < 1e-6 ? "#9a9db0" : "#e6e7ec"}"/><text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" fill="#5b5f6b">${milc(v)}</text>`;
     W.forEach((x, i) => {
       const cx = pl + cw * i + cw / 2, real = x.sai - x.simv - x.estv, comEst = real + x.estv;
+      if (i === 0 && R.real && R.real.x > 0) svg += `<rect x="${cx - bw - 1}" y="${y(x.ent + R.real.x)}" width="${bw}" height="${Math.abs(y(x.ent) - y(x.ent + R.real.x))}" fill="#2a9d8f" rx="2"><title>Já ${R.rec ? "recebido" : "vendido"} de ${ddmm(R.real.a)} a ${ddmm(R.real.b)}: ${brl(R.real.x)} (já está no saldo de hoje)</title></rect>`;
       if (R.rec) {
         svg += `<rect x="${cx - bw - 1}" y="${y(Math.max(x.vav, 0))}" width="${bw}" height="${Math.abs(y(0) - y(x.vav))}" fill="#000064" rx="2"><title>${rot(x)}${x.a < hoje ? " (a partir de hoje)" : ""}: à vista previsto ${brl(x.vav)}</title></rect>`;
         if (x.bol > 0) svg += `<rect x="${cx - bw - 1}" y="${y(x.ent)}" width="${bw}" height="${Math.abs(y(x.vav) - y(x.ent))}" fill="#4f7be0" rx="2"><title>${rot(x)}: boletos a receber ${brl(x.bol)} (já descontada a inadimplência)</title></rect>`;
@@ -437,11 +446,13 @@ export async function telaFluxo(main) {
     $("xTitG").textContent = (R.rec ? "Recebimentos" : "Vendas") + (modo === "sem" ? " × pagamentos por semana" : " × pagamentos por mês");
     if ($("legEnt")) $("legEnt").textContent = R.rec ? "À vista previsto" : "Vendas previstas";
     if ($("legBol")) $("legBol").style.display = R.rec ? "" : "none";
+    if ($("legReal")) { $("legReal").style.display = R.real && R.real.x > 0 ? "" : "none"; $("legReal").lastChild.textContent = R.rec ? "Já recebido" : "Já vendido"; }
     $("xChart").innerHTML = grafico(R);
     $("xTitT").textContent = modo === "sem" ? "Semana a semana" : "Mês a mês";
     $("xTitS").textContent = modo === "sem" ? "Clique numa semana para ver o que vence nela." : "Clique num mês para ver o que vence nele. O mês atual conta a partir de hoje.";
     const td = (v) => `<td class="${v < 0 ? "neg" : ""}">${fmt(v)}</td>`, cs = R.totSim > 0, ce = R.totEst > 0, ncol = 6 + (cs ? 1 : 0) + (ce ? 1 : 0) + (R.rec ? 2 : 0);
-    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th>${R.rec ? "<th>À vista previsto</th><th>Boletos a receber</th><th>Recebimentos</th>" : "<th>Vendas previstas</th>"}<th>A pagar (lançado)</th>${ce ? "<th>Estimado</th>" : ""}${cs ? "<th>Simuladas / projetos</th>" : ""}<th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>` +
+    const linhaReal = R.real ? `<tr class="realrow"><td class="l">${ddmm(R.real.a)} a ${ddmm(R.real.b)} <span class="tag ok">já ${R.rec ? "recebido" : "vendido"}</span></td><td colspan="${ncol - 1}" class="l">${R.rec ? `<b>${brl(R.real.x)}</b> entraram = vendas à vista ${brl(R.real.vend - R.real.boE)} (vendas ${brl(R.real.vend)} − ${brl(R.real.boE)} que viraram boleto) + boletos pagos ${brl(R.real.boP)}` : `<b>${brl(R.real.x)}</b> vendidos`}. <span class="mute">Já está no saldo de hoje; a semana completa fica em ${brl(R.real.x + (W[0]?.ent || 0))} com o previsto de hoje em diante.</span></td></tr>` : "";
+    $("xTab").innerHTML = `<thead><tr><th>${modo === "sem" ? "Semana" : "Mês"}</th>${R.rec ? "<th>À vista previsto</th><th>Boletos a receber</th><th>Recebimentos</th>" : "<th>Vendas previstas</th>"}<th>A pagar (lançado)</th>${ce ? "<th>Estimado</th>" : ""}${cs ? "<th>Simuladas / projetos</th>" : ""}<th>Resultado ${modo === "sem" ? "da semana" : "do mês"}</th><th>Saldo projetado</th><th></th></tr></thead><tbody>${linhaReal}` +
       W.map((w, i) => {
         const res = w.ent - w.sai;
         let h = `<tr class="wk" data-i="${i}" style="cursor:pointer"><td><button class="link" aria-expanded="${aberta === i}">${modo === "sem" ? `${ddmm(w.a < hoje ? hoje : w.a)} a ${ddmm(w.b)}` : nomeMes(w.a)}</button>${i === 0 && w.a < hoje ? ' <span class="mute" title="Os dias que já passaram estão no saldo de hoje">(de hoje em diante)</span>' : ""}${i === 0 && w.vencidos ? ' <span class="tag hot">+ vencidos</span>' : ""}</td>${R.rec ? td(w.vav) + td(w.bol) : ""}${td(w.ent)}${td(w.sai - w.simv - w.estv)}${ce ? `<td class="estc">${w.estv ? fmt(w.estv) : ""}</td>` : ""}${cs ? `<td>${w.simv ? fmt(w.simv) : ""}</td>` : ""}${td(res)}<td class="${w.saldo < 0 ? "neg" : ""}"><b>${fmt(w.saldo)}</b></td><td class="l">${w.saldo < 0 ? '<span class="tag hot">saldo negativo</span>' : res < 0 ? `<span class="tag warn">${modo === "sem" ? "semana" : "mês"} no vermelho</span>` : ""}${avisosDe(w).length ? `<span class="tag avtag" title="${esc(avisosDe(w).map((a) => a.texto).join(" | "))}">⚠ aviso</span>` : ""}</td></tr>`;
