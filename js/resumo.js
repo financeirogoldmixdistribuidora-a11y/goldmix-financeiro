@@ -1,10 +1,10 @@
 // Resumo da diretoria: tela inicial de Rodrigo, Marcelo, Liliane e Samuel (módulo "resumo").
 // Só leitura, montada com os mesmos dados das outras páginas: títulos a pagar/pagos, vendas, saldos e a DRE do último mês fechado.
-import { sb, ctx } from "./app.js?v=20261218160735";
-import { CARD } from "./config.js?v=20261218160735";
-import { $, esc, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261218160735";
-import { pendentesParaMim, avisarAprovacoes } from "./aprovacoes.js?v=20261218160735";
-import { regraDre } from "./dre.js?v=20261218160735";
+import { sb, ctx } from "./app.js?v=20261218160834";
+import { CARD } from "./config.js?v=20261218160834";
+import { $, esc, ymd, dmy, short, ehIntercompany } from "./util.js?v=20261218160834";
+import { pendentesParaMim, avisarAprovacoes } from "./aprovacoes.js?v=20261218160834";
+import { regraDre } from "./dre.js?v=20261218160834";
 
 const R = (v) => (v < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(v)).toLocaleString("pt-BR");
 const P = (v) => (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
