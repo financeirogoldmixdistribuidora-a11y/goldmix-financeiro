@@ -582,3 +582,18 @@ header.hero .ajudai{color:#fff}header.hero .ajudai:hover{color:var(--navy)}
 .tutcard{position:fixed;background:#fff;border-radius:12px;padding:16px 18px;box-shadow:0 12px 34px rgba(0,0,0,.25);max-height:80vh;overflow:auto}
 .tutcard h3{margin:2px 0 6px;color:var(--navy)}.tutcard ul{margin:6px 0 0;padding-left:18px}.tutcard li{margin:3px 0}
 .tutpasso{font-size:12px}
+
+/* Conciliação bancária (SQL 56) */
+table.ccal th,table.ccal td{padding:4px 2px;text-align:center}table.ccal td:first-child,table.ccal th:first-child{text-align:left;padding-right:10px;position:sticky;left:0;background:var(--card)}
+table.ccal .chj{background:#eceefa}
+.ccel{display:inline-grid;place-items:center;width:30px;height:30px;min-height:30px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--mute);font-size:14px;font-weight:700}
+.ccel.c-ok{background:#1a7f4b;border-color:#1a7f4b;color:#fff}.ccel.c-div{background:#fdf0dc;border-color:#e8b45c;color:var(--warn)}
+.ccel.c-pend{background:#fde8e2;border-color:#f3a48f;color:var(--hot)}.ccel.c-fut{background:transparent;border-style:dashed}
+.csplit{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px}@media(max-width:900px){.csplit{grid-template-columns:1fr}}
+.csplit h3{color:#fff;padding:8px 12px;border-radius:10px 10px 0 0;text-align:center;letter-spacing:.04em}.csplit h3.cbco{background:#0a7d4f}.csplit h3.csis{background:var(--navy)}
+.csplit .scroll{max-height:70vh;overflow:auto;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}
+.csplit td.cnome,.csplit th:nth-child(2){white-space:normal;min-width:200px;text-align:left}.csplit input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0}.csplit td.cnome .mute{font-size:12px}.csplit td:first-child{width:28px}
+.csplit tr.clig td{background:#f2faf5}.csplit tr.chov td{background:#fff6cc!important}
+.cav{font-size:12px;color:var(--warn)}
+.tag.csug{background:#e6ecff;color:#1d3fbf}button.tag{border:0;cursor:pointer;min-height:0}
+.cfech{border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}.cfech.ok{background:#e3f4ea;color:var(--ok)}.cfech.div{background:#fdf0dc;color:var(--warn)}

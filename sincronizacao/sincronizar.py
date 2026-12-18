@@ -10,10 +10,11 @@ Uso:
                                           · botão "Atualizar agora" das páginas: o servidor confere os pedidos a cada volta (~1 min)
                                           · a cada 2 h: títulos pagos completos, vendas dos últimos 60 dias, laboratório 180 dias,
                                             apuração fiscal (mês anterior + atual), compras nacionais (planilha de XML) e atividades do financeiro
+                                          · conciliação bancária (contas da tabela conc_contas, últimos 120 dias): 30 min
                                           · uma vez por dia, a partir das 18h: histórico de vendas desde 2025, DRE completa, itens do laboratório,
                                             percentual dos clientes, histórico da apuração fiscal (as consultas mais pesadas, fora do horário de uso do ERP)
 Lê as credenciais do arquivo .env desta pasta."""
-import os, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
+import os, re, sys, json, time, hashlib, datetime, urllib.request, urllib.error, urllib.parse, pymssql
 try: import boletos   # leitura dos boletos do e-mail (opcional: só roda com GMAIL_* no .env)
 except Exception: boletos = None
 try: import cobranca_email   # lembretes de cobrança por e-mail (Contas a receber)
@@ -329,6 +330,7 @@ def rodar(completa, st):
     rodar_fiscal_apuracao(completa, st, mudou)
     rodar_receber(completa, st, mudou)
     rodar_atividades(completa, st, mudou)
+    rodar_conciliacao(completa, st, mudou)
     t = coleta_titulos() if completa or vez(st, 'titulos_ts', A_CADA) else None; h = hsh(t) if t is not None else None
     if t is not None and (completa or st.get('titulos') != h):
         n = json.loads(api('POST', 'rpc/substituir_titulos', {'p': t}) or b'0')
@@ -465,6 +467,50 @@ def rodar_receber(completa, st, mudou, forcar=False):
         log('receber', 0, False, str(ex)); registrar_local(f'ERRO receber {ex}')
         if forcar: raise
 
+# ---------- conciliação bancária (SQL 56) ----------
+CONC_DIAS = 120   # janela de movimentos e saldos diários trazidos do Volpe
+def _conc_contas():
+    cs = [r['codigo'] for r in json.loads(api('GET', 'conc_contas?select=codigo&ativa=eq.true') or b'[]')]
+    cs = [c for c in cs if re.fullmatch(r'[A-Za-z0-9]{1,4}', c or '')]   # vai dentro da consulta: só códigos simples
+    return cs, ','.join("'" + c + "'" for c in cs)
+
+def rodar_conciliacao(completa, st, mudou, forcar=False):
+    """Movimentos das contas da conciliação (últimos CONC_DIAS dias) e saldo do Volpe ao fim de cada dia: a cada 30 min e no botão."""
+    if not (forcar or completa or vez(st, 'conc_ts', A_CADA)): return
+    try:
+        cs, lista = _conc_contas()
+        if not cs: return
+        ini = (datetime.date.today() - datetime.timedelta(days=CONC_DIAS)).isoformat()
+        rows = []
+        for r in volpe(ler_sql('conc_volpe.sql').replace('{CONTAS}', lista).replace('{INI}', ini)):
+            rows.append({'id': r['id'], 'conta': cl(r['conta']), 'empresa': EMP_FIS.get(str(r['e'] or '').strip()), 'data': _d(r['data']),
+                         'movto': r['movto'], 'valor': round(float(r['valor'] or 0), 2), 'cliente': r['cli'], 'cliente_nome': cl(r['nome']),
+                         'razao': cl(r['razao']), 'cnpj': cl(r['cnpj']), 'documento': cl(r['doc']), 'nrodoc': cl(r['nro']), 'referencia': cl(r['ref']),
+                         'tipo': cl(r['tipo']), 'origem': cl(r['origem']), 'incluido_em': cl(r['incl']), 'incluido_por': r['owner']})
+        h = hsh(rows)
+        if not (forcar or completa or st.get('conc') != h): return
+        ts = agora(); env = [dict(r, sincronizado_em=ts) for r in rows]
+        for i in range(0, len(env), 500): api('POST', 'conc_volpe?on_conflict=id', env[i:i+500], 'resolution=merge-duplicates')
+        api('DELETE', f'conc_volpe?data=gte.{ini}&sincronizado_em=lt.' + urllib.parse.quote(ts))   # baixa cancelada / data alterada no Volpe
+        # saldo ao fim de cada dia = saldo antes da janela + movimentos do dia
+        saldo = {c: 0.0 for c in cs}
+        for r in volpe(ler_sql('conc_saldo_ini.sql').replace('{CONTAS}', lista).replace('{INI}', ini)): saldo[cl(r['conta'])] = float(r['saldo'] or 0)
+        mov = {}
+        for r in rows: mov[(r['conta'], r['data'])] = mov.get((r['conta'], r['data']), 0.0) + (r['valor'] if r['movto'] == 'C' else -r['valor'])
+        d, fim, sal = datetime.date.fromisoformat(ini), datetime.date.today(), []
+        while d <= fim:
+            for c in cs:
+                saldo[c] += mov.get((c, d.isoformat()), 0.0)
+                sal.append({'conta': c, 'data': d.isoformat(), 'saldo': round(saldo[c], 2), 'sincronizado_em': ts})
+            d += datetime.timedelta(days=1)
+        for i in range(0, len(sal), 500): api('POST', 'conc_volpe_saldo?on_conflict=conta,data', sal[i:i+500], 'resolution=merge-duplicates')
+        st['conc'] = h; mudou.append(f'conc_volpe: {len(rows)} linhas')
+    except Exception as ex:
+        if '404' in str(ex) or 'conc_' in str(ex) and 'exist' in str(ex):
+            if not st.get('aviso_conc'): registrar_local('conciliação: falta rodar o SQL 56 no Supabase'); st['aviso_conc'] = True
+        else: log('conciliacao', 0, False, str(ex)); registrar_local(f'ERRO conciliacao {ex}')
+        if forcar: raise
+
 # ---------- atividades do financeiro (SQL 50) ----------
 def coleta_atividades(ini='2025-01-01'):
     ag = {}
@@ -521,10 +567,13 @@ def _at_lab(mudou):
 def _at_receber(mudou):
     st = carregar_estado(); rodar_receber(False, st, mudou, forcar=True); salvar_estado(st)
 
+def _at_conciliacao(mudou):
+    st = carregar_estado(); rodar_conciliacao(False, st, mudou, forcar=True); salvar_estado(st)
+
 def _at_atividades(mudou):
     st = carregar_estado(); rodar_atividades(False, st, mudou, forcar=True); salvar_estado(st)
 
-ATUALIZAR = {'atividades': _at_atividades, 'receber': _at_receber, 'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
+ATUALIZAR = {'conciliacao': _at_conciliacao, 'atividades': _at_atividades, 'receber': _at_receber, 'titulos': _at_titulos, 'lab': _at_lab, 'pagos': _at_pagos, 'vendas': _at_vendas, 'dre': _at_dre, 'fiscal_apuracao': _at_fiscal}
 
 _aviso_pedidos = False
 
