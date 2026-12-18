@@ -40,7 +40,7 @@ function concRodar() {
   try {
     concExtratos_();
     const p = PropertiesService.getScriptProperties(), hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
-    if (p.getProperty('CONC_MAPA_DIA') !== hoje) { concMapa_(); p.setProperty('CONC_MAPA_DIA', hoje); }
+    if (p.getProperty('CONC_MAPA_DIA') !== hoje && concMapa_()) p.setProperty('CONC_MAPA_DIA', hoje);
   } finally { trava.releaseLock(); }
 }
 
@@ -53,7 +53,7 @@ function concMapa_() {
       r.data ? r.data.split('-').reverse().join('/') : '', { carga: 'Planilha', manual: 'Manual', sugestao: 'Aprendido' }[r.origem] || r.origem]));
     if (parte.length < 1000) break;
   }
-  if (!linhas.length) { Logger.log('Mapeamento vazio no sistema: nada regravado.'); return; }
+  if (!linhas.length) { Logger.log('Mapeamento vazio no sistema: nada regravado.'); return false; }
   const p = PropertiesService.getScriptProperties();
   let ss = null;
   try { if (p.getProperty('CONC_MAPA_ID')) ss = SpreadsheetApp.openById(p.getProperty('CONC_MAPA_ID')); } catch (e) { ss = null; }
@@ -72,6 +72,7 @@ function concMapa_() {
   sh.setFrozenRows(1);
   sh.getRange(1, cab.length + 2).setValue('Atualizado em ' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm'));
   Logger.log(linhas.length + ' mapeamento(s) gravados em ' + ss.getUrl());
+  return true;
 }
 
 /* ---------- 2. extratos importados ---------- */
