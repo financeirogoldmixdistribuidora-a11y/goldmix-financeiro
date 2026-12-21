@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261221140558";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261221140558";
-import { EMP } from "./config.js?v=20261221140558";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261221140804";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261221140804";
+import { EMP } from "./config.js?v=20261221140804";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -118,7 +118,7 @@ export async function telaFiscal(main) {
     if (fAba === "nf" || fAba === "cupom") R = R.filter((r) => !fMarca || (fMarca === "_" ? !r.marca : r.marca === fMarca));
     if (fAba === "aguard") R = R.filter((r) => !fEsp || r.destino === fEsp);
     const filtros = `<div class="osfil">
-      <input type="search" id="fBusca" placeholder="🔍 Nº do pedido, cliente ou código" aria-label="Buscar" value="${esc(fBusca)}">
+      <input type="search" id="fiscBusca" placeholder="🔍 Nº do pedido, cliente ou código" aria-label="Buscar" value="${esc(fBusca)}">
       ${fAba === "nf" || fAba === "cupom" ? `<select id="fMarca" aria-label="Marcação"><option value="">Todas as marcações</option><option value="_" ${fMarca === "_" ? "selected" : ""}>Sem marcação</option>${Object.entries(MARCAS).filter(([k]) => k !== "feito").map(([k, n]) => `<option value="${k}" ${fMarca === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       ${fAba === "aguard" ? `<select id="fEsp" aria-label="Motivo"><option value="">Todos os motivos</option>${Object.entries(ESPERA).map(([k, n]) => `<option value="${k}" ${fEsp === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       <button type="button" id="fExp" data-exp>Exportar Excel</button></div>`;
@@ -148,7 +148,7 @@ export async function telaFiscal(main) {
         `</tbody><tfoot><tr><td class="l" colspan="${emp ? 4 : 3}">${R.length} pedidos</td><td>${fin ? fmt(R.reduce((a, r) => a + (+r.valor || 0), 0)) : ""}</td><td colspan="2"></td></tr></tfoot>`;
     }
     $("fCorpo").innerHTML = filtros + (R.length ? `<div class="scroll"><table id="fTab" class="ftab">${tab}</table></div>` : `<p class="mute" style="padding:18px 0">Nada aqui${fBusca ? " com essa busca" : ""}.</p>`);
-    $("fBusca").oninput = (e) => { fBusca = e.target.value; const p = e.target.selectionStart; desenhar(); $("fBusca").focus(); $("fBusca").setSelectionRange(p, p); };
+    $("fiscBusca").oninput = (e) => { fBusca = e.target.value; const p = e.target.selectionStart; desenhar(); $("fiscBusca").focus(); $("fiscBusca").setSelectionRange(p, p); };
     if ($("fMarca")) $("fMarca").onchange = (e) => { fMarca = e.target.value; desenhar(); };
     if ($("fEsp")) $("fEsp").onchange = (e) => { fEsp = e.target.value; desenhar(); };
     $("fExp").onclick = () => exportar(R);
@@ -315,7 +315,7 @@ export async function telaFiscal(main) {
   window.addEventListener("hashchange", () => { if (!main.isConnected || !$("fKpis")) { clearInterval(t); sb.removeChannel(canal); } });
   const t = setInterval(async () => {
     if (!main.isConnected) { clearInterval(t); sb.removeChannel(canal); return; }
-    if (main.contains(document.activeElement) && document.activeElement.matches(".fobsin,.fmarca,#fBusca,#lBusca") || document.querySelector(".modal")) return; // não atrapalha quem está digitando
+    if (main.contains(document.activeElement) && document.activeElement.matches(".fobsin,.fmarca,#fiscBusca,#lBusca") || document.querySelector(".modal")) return; // não atrapalha quem está digitando
     try { await recarregar(); } catch {}
   }, 60000);
 }

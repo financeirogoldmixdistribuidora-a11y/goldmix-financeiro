@@ -1,5 +1,5 @@
-import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261221140558";
-import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261221140558";
+import { sb, ctx, podeVer, podeEditar, VER_COMO } from "./app.js?v=20261221140804";
+import { $, esc, fmt, brl, parse, ymd, dmy, when, short } from "./util.js?v=20261221140804";
 
 /* Solicitação de boletos (SQL 54): cliente que compra no atacado e pede boleto.
    Quem vende pede (cliente, pedido, valor, parcelas, para onde enviar) → o financeiro assume, gera no Volpe,
@@ -95,7 +95,7 @@ export async function telaBoletosSol(main) {
 ${s.status === "gerado" ? `<p class="msg">Gerado em ${when(s.concluido_em)}${s.titulos ? ` · títulos no Volpe: <b>${esc(s.titulos)}</b>` : ""}${ax.some((a) => a.tipo === "boleto") ? " · os boletos estão nos anexos abaixo" : ""}.</p>` : ""}
 ${["recusada", "cancelada"].includes(s.status) && s.motivo ? `<p class="msg err">${s.status === "recusada" ? "Motivo da recusa" : "Motivo"}: ${esc(s.motivo)}</p>` : ""}
 ${bt.length ? `<div class="bar">${bt.join("")}</div>` : ""}
-<div class="msg" id="sMsg"></div>
+<div class="msg" id="bsMsg"></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0">
   <div><div class="mute">Cliente</div><b>${esc(s.cliente_nome)}</b>${s.cliente ? ` <span class="mute">(cód. ${s.cliente})</span>` : ""}</div>
   <div><div class="mute">Pedido / NF</div>${esc(s.pedido || "–")}</div>
@@ -135,7 +135,7 @@ ${VER_COMO ? "" : `<form id="sCom" class="bar" style="gap:8px;align-items:end"><
   }
 
   function ligar(s) {
-    const msg = (t, err = true) => { $("sMsg").className = "msg" + (err ? " err" : ""); $("sMsg").textContent = t; };
+    const msg = (t, err = true) => { $("bsMsg").className = "msg" + (err ? " err" : ""); $("bsMsg").textContent = t; };
     $("bFechar").onclick = fechar;
     const acao = async (a, texto, titulos) => {
       const { error } = await sb.rpc("boleto_sol_acao", { p_id: s.id, p_acao: a, p_texto: texto || null, p_titulos: titulos || null });
