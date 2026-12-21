@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261218165143";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261218165143";
-import { EMP } from "./config.js?v=20261218165143";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261221140558";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261221140558";
+import { EMP } from "./config.js?v=20261221140558";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -78,7 +78,14 @@ export async function telaFiscal(main) {
     ["aguard", "Aguardando", (r) => ESPERA[r.destino] && r.marca !== "feito"],
     ["emit", "Emitidas", feito],
   ];
-  const busca = (r) => { const q = fBusca.trim().toUpperCase(); return !q || String(r.nr).includes(q) || String(r.cliente ?? "").includes(q) || (r.cliente_nome || "").toUpperCase().includes(q) || (r.razao || "").toUpperCase().includes(q); };
+  // busca sem acento; com várias palavras, todas precisam aparecer (nº do pedido, código, nome fantasia ou razão social)
+  const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const busca = (r) => {
+    const ps = semAcento(fBusca).split(/\s+/).filter(Boolean);
+    if (!ps.length) return true;
+    const alvo = [r.nr, r.cliente, r.cliente_nome, r.razao].map(semAcento).join(" | ");
+    return ps.every((p) => alvo.includes(p));
+  };
 
   function kpis() {
     const B = daEmp(), n = (f) => B.filter(f).length, v = (f) => B.filter(f).reduce((a, r) => a + (+r.valor || 0), 0);
@@ -117,7 +124,7 @@ export async function telaFiscal(main) {
       <button type="button" id="fExp" data-exp>Exportar Excel</button></div>`;
     let tab;
     const emp = !fEmp && unds().length > 1;
-    const cli = (r) => `<b>${esc(r.cliente_nome || r.razao || "")}</b> <span class="mute">${r.cliente ?? ""}</span>${r.obs_lista ? `<div class="fobs">⚠ ${esc(r.obs_lista)}</div>` : ""}`;
+    const cli = (r) => `<b>${esc(r.cliente_nome || r.razao || "")}</b> <span class="mute">${r.cliente ?? ""}</span>${r.razao && r.cliente_nome && semAcento(r.razao) !== semAcento(r.cliente_nome) ? `<div class="mute" title="Razão social">${esc(r.razao)}</div>` : ""}${r.obs_lista ? `<div class="fobs">⚠ ${esc(r.obs_lista)}</div>` : ""}`;
     const pq = (r) => (r.destino === "EMITIR_CUPOM" ? `<span class="tag">${esc(r.lista_cupom ? r.motivo_lista || "lista de cupom" : "sem inscrição estadual")}</span>` : r.destino === "EMITIR_NF" && (r.pede_nf || r.faturada) ? `<span class="tag ok">${r.faturada ? "NF faturada" : "pede NF"}</span>` : "");
     const ped = (r) => `<button type="button" class="link fcopia" data-nr="${r.nr}" title="Copiar o nº do pedido">${r.nr}</button>`;
     if (fAba === "nf" || fAba === "cupom") {
