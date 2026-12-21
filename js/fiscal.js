@@ -2,9 +2,9 @@
 // A sincronização traz do Volpe os pedidos do mês atual; o banco (SQL 23) decide em qual lista cada um cai, usando as
 // listas de clientes cuidadas aqui. A operadora emite no Volpe/Vixen e marca o pedido; quando o Volpe registra a
 // NF ou o cupom, o pedido vai sozinho para "Emitidas".
-import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261221140804";
-import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261221140804";
-import { EMP } from "./config.js?v=20261221140804";
+import { sb, ctx, VER_COMO, podeVer, podeEditar, ehOperadora } from "./app.js?v=20261221141208";
+import { $, esc, fmt, brl, dmy, when, short, ymd } from "./util.js?v=20261221141208";
+import { EMP } from "./config.js?v=20261221141208";
 
 const MARCAS = { feito: "Feito", pendente: "Pendente", irregular: "Irregular", sem_cadastro: "Sem cadastro", fat_manual: "Fat. manual" };
 const TIPOL = { cupom: "Cupom", pede_nf: "Pede NF", nf_faturada: "NF faturada" };
@@ -118,7 +118,8 @@ export async function telaFiscal(main) {
     if (fAba === "nf" || fAba === "cupom") R = R.filter((r) => !fMarca || (fMarca === "_" ? !r.marca : r.marca === fMarca));
     if (fAba === "aguard") R = R.filter((r) => !fEsp || r.destino === fEsp);
     const filtros = `<div class="osfil">
-      <input type="search" id="fiscBusca" placeholder="🔍 Nº do pedido, cliente ou código" aria-label="Buscar" value="${esc(fBusca)}">
+      <input type="search" id="fiscBusca" autocomplete="off" placeholder="🔍 Nº do pedido, nome ou código do cliente" aria-label="Buscar" value="${esc(fBusca)}">
+      <button type="button" id="fiscBuscar">Buscar</button>
       ${fAba === "nf" || fAba === "cupom" ? `<select id="fMarca" aria-label="Marcação"><option value="">Todas as marcações</option><option value="_" ${fMarca === "_" ? "selected" : ""}>Sem marcação</option>${Object.entries(MARCAS).filter(([k]) => k !== "feito").map(([k, n]) => `<option value="${k}" ${fMarca === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       ${fAba === "aguard" ? `<select id="fEsp" aria-label="Motivo"><option value="">Todos os motivos</option>${Object.entries(ESPERA).map(([k, n]) => `<option value="${k}" ${fEsp === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
       <button type="button" id="fExp" data-exp>Exportar Excel</button></div>`;
@@ -147,8 +148,26 @@ export async function telaFiscal(main) {
             <td class="l">${r.marca_por ? `${esc(NOMES[r.marca_por] || "")} <span class="mute">${when(r.marca_em)}</span>` : '<span class="mute">automático</span>'}${r.marca === "feito" && podeMarcar(r.empresa) ? ` <button type="button" class="link fdesf">desfazer</button>` : ""}</td></tr>`; }).join("") +
         `</tbody><tfoot><tr><td class="l" colspan="${emp ? 4 : 3}">${R.length} pedidos</td><td>${fin ? fmt(R.reduce((a, r) => a + (+r.valor || 0), 0)) : ""}</td><td colspan="2"></td></tr></tfoot>`;
     }
-    $("fCorpo").innerHTML = filtros + (R.length ? `<div class="scroll"><table id="fTab" class="ftab">${tab}</table></div>` : `<p class="mute" style="padding:18px 0">Nada aqui${fBusca ? " com essa busca" : ""}.</p>`);
-    $("fiscBusca").oninput = (e) => { fBusca = e.target.value; const p = e.target.selectionStart; desenhar(); $("fiscBusca").focus(); $("fiscBusca").setSelectionRange(p, p); };
+    // com busca: mostra também onde mais (outras unidades e abas) o pedido/cliente aparece
+    let onde = "";
+    if (fBusca.trim()) {
+      const abasB = ABAS.filter(([k]) => k !== "listas"), achados = [];
+      for (const k of [...unds(), ...(fin ? [""] : [])]) {
+        if (k === "" ) continue;
+        for (const [a, nm, fa] of abasB) {
+          if (k === fEmp && a === fAba) continue;
+          const n = P.filter((r) => und(r) === k && fa(r) && busca(r)).length;
+          if (n && !(fEmp === "" && a === fAba)) achados.push(`<button type="button" class="link fOnde" data-emp="${k}" data-a="${a}">${esc(undNome(k))} · ${nm} (${n})</button>`);
+        }
+      }
+      if (achados.length) onde = `<p class="mute" style="margin:8px 0 0">${R.length ? "Também" : "Não está aqui, mas"} aparece em: ${achados.join(" · ")}</p>`;
+    }
+    $("fCorpo").innerHTML = filtros + onde + (R.length ? `<div class="scroll"><table id="fTab" class="ftab">${tab}</table></div>` : `<p class="mute" style="padding:18px 0">Nada aqui${fBusca ? " com essa busca" : ""}.</p>`);
+    const aplicar = (foco) => { const i = $("fiscBusca"); fBusca = i.value; const p = i.selectionStart; desenhar(); if (foco) { $("fiscBusca").focus(); $("fiscBusca").setSelectionRange(p, p); } };
+    $("fiscBusca").oninput = () => aplicar(true);
+    $("fiscBusca").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); aplicar(true); } };
+    $("fiscBuscar").onclick = () => aplicar(false);
+    for (const b of document.querySelectorAll(".fOnde")) b.onclick = () => { fEmp = b.dataset.emp; fAba = b.dataset.a; try { localStorage.setItem("fiscal_emp", fEmp); } catch {} desenhar(); };
     if ($("fMarca")) $("fMarca").onchange = (e) => { fMarca = e.target.value; desenhar(); };
     if ($("fEsp")) $("fEsp").onchange = (e) => { fEsp = e.target.value; desenhar(); };
     $("fExp").onclick = () => exportar(R);
@@ -171,7 +190,7 @@ export async function telaFiscal(main) {
     if (c) { navigator.clipboard?.writeText(c.dataset.nr).then(() => { const t = c.textContent; c.textContent = "copiado ✓"; setTimeout(() => (c.textContent = t), 1200); }).catch(() => {}); return; }
     if (e.target.closest(".fdesf")) { const pk = +e.target.closest("tr").dataset.pk, r = P.find((x) => x.pk === pk); marcar(pk, "", ""); }
   });
-  $("fAbas").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; fAba = b.dataset.a; fBusca = ""; desenhar(); };
+  $("fAbas").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; fAba = b.dataset.a; desenhar(); };
 
   function exportar(R) {
     if (!window.XLSX) return alert("Aguarde a página terminar de carregar e tente de novo.");

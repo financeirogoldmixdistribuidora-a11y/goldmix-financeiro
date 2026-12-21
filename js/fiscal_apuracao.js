@@ -1,6 +1,6 @@
-import { sb, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261221140804";
-import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261221140804";
-import { apurar, somar, mesesEntre, parametro } from "./fiscal_calc.js?v=20261221140804";
+import { sb, podeVer, podeEditar, podeExportar, VER_COMO } from "./app.js?v=20261221141208";
+import { $, esc, fmt, brl, parse, ymd, dmy, when } from "./util.js?v=20261221141208";
+import { apurar, somar, mesesEntre, parametro } from "./fiscal_calc.js?v=20261221141208";
 
 /* Fiscal · Apuração de impostos — a página FISCAL do BI Alfa (e o relatório "Fiscal") no sistema.
    Dados: fiscal_apuracao (Volpe/Vixen, por mês e empresa), fiscal_compras_nf (planilha de XML das compras de lentes),
